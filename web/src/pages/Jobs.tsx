@@ -5,8 +5,8 @@ import { api, errorText, type Match } from "../api";
 import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
 
-type Tab = "new" | "applied" | "dismissed";
-const TABS: [Tab, string][] = [["new", "New"], ["applied", "Applied"], ["dismissed", "Not for me"]];
+type Tab = "new" | "saved" | "applied" | "dismissed";
+const TABS: [Tab, string][] = [["new", "New"], ["saved", "Saved"], ["applied", "Applied"], ["dismissed", "Not for me"]];
 const TONES = ["t-mint", "t-rose", "t-sage", "t-sky", "t-sand", "t-blush", "t-leaf"];
 const tone = (s: string) => TONES[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
 const TOUR_KEY = "hirely-tour-done";
@@ -68,6 +68,19 @@ export default function Jobs() {
     } catch (e) { setError(errorText(e)); }
   };
 
+  const toggleSaved = async (m: Match) => {
+    const next = !m.saved;
+    try {
+      await api.updateMatch(m.id, { saved: next });
+      setCache((c) => {
+        const here = (c[tab] ?? []).map((x) => (x.id === m.id ? { ...x, saved: next } : x));
+        // Other tabs are reloaded when opened, so drop them from the cache.
+        return { [tab]: tab === "saved" && !next ? here.filter((x) => x.id !== m.id) : here };
+      });
+      toast(next ? "Saved. Find it in the Saved tab." : "Removed from Saved");
+    } catch (e) { setError(errorText(e)); }
+  };
+
   const endTour = () => { setTour(false); try { localStorage.setItem(TOUR_KEY, "1"); } catch { /* storage blocked: tour shows again */ } };
   const TOUR = [
     "These are your matches. Each job has a score from 1 to 10 and the reasons behind it.",
@@ -112,8 +125,9 @@ export default function Jobs() {
             {shown.map((m) => (
               <li key={m.id}>
                 <button type="button" className="hx-press hx-job" aria-pressed={selected?.id === m.id} onClick={() => { setPicked(m.id); setOpen(true); }}>
+                  <span className="company">{m.company}</span>
                   <span className="title">{m.title}</span>
-                  <span className="meta">{m.company} &middot; {m.remote ? "Remote" : m.location || "Location not stated"}</span>
+                  <span className="meta">{m.remote ? "Remote" : m.location || "Location not stated"}{m.saved ? " · Saved" : ""}</span>
                   <span className="score">{m.score}/10 match</span>
                   <span className="hx-tags">{(m.countries.length ? m.countries.slice(0, 2) : []).map((c, i) => <span key={c} className={`hx-tag ${TONES[i % TONES.length]}`}>{c}</span>)}</span>
                   <span className="side"><span className={`hx-mono ${tone(m.company)}`} aria-hidden>{m.company.slice(0, 1)}</span><span className="hx-go" aria-hidden><ArrowRight size={15} weight="bold" /></span></span>
@@ -124,6 +138,8 @@ export default function Jobs() {
               <li className="hx-empty">
                 {subscribed === false && tab === "new" && !query && !minScore
                   ? "Choose a plan to start your alerts. Your matches appear here once alerts are on."
+                  : tab === "saved" && !query && !minScore
+                    ? "No saved jobs yet. Tap the star on a job to keep it here."
                   : tab === "new" && !query && !minScore
                     ? "No new matches yet. We check company boards every day, and new matches appear here on their own."
                     : "Nothing matches these filters."}
@@ -138,18 +154,18 @@ export default function Jobs() {
           <>
             <button type="button" className="hx-press hx-round square hx-back" aria-label="Back to the list" onClick={() => setOpen(false)}><ArrowLeft size={18} weight="bold" /></button>
             <div className="hx-detail-top">
-              <button type="button" className="hx-press hx-round square quiet" aria-label={selected.feedback === "good" ? "You marked this helpful" : "Mark as helpful"} aria-pressed={selected.feedback === "good"} onClick={() => feedback(selected, "good")}>
-                <Star size={18} weight={selected.feedback === "good" ? "fill" : "bold"} />
+              <button type="button" className="hx-press hx-round square quiet" aria-label={selected.saved ? "Remove from Saved" : "Save this job"} title={selected.saved ? "Remove from Saved" : "Save this job"} aria-pressed={selected.saved} onClick={() => toggleSaved(selected)}>
+                <Star size={18} weight={selected.saved ? "fill" : "bold"} />
               </button>
             </div>
             <div className="hx-detail-scroll">
               <div className="hx-heroes" aria-hidden><span className={tone(selected.company)}>{selected.company.slice(0, 1)}</span><span>{selected.score}</span></div>
+              <p className="hx-company">{selected.company}</p>
               <h1>{selected.title}</h1>
-              <p className="hx-sub">{selected.company}</p>
+              <p className="hx-sub">{selected.salary ? `Salary: ${selected.salary}` : "Salary not stated by the employer"}</p>
               <div className="hx-tags">
                 {selected.location && <span className="hx-tag t-mint">{selected.location}</span>}
                 {selected.remote && <span className="hx-tag t-sky">Remote</span>}
-                {selected.salary && <span className="hx-tag t-sand">{selected.salary}</span>}
                 {selected.tailored && <span className="hx-tag t-sage">Tailored resume ready</span>}
               </div>
               <h3>Why it scored {selected.score} out of 10</h3>

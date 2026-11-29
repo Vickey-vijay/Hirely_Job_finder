@@ -45,7 +45,7 @@ export const DIGEST_MINUTES_LOCAL = 9 * 60;
 /** Instant alerts per user per local day can be set from 1 to this many. The default is 5. */
 export const ALERTS_PER_DAY_MIN = 1;
 export const ALERTS_PER_DAY_MAX = 10;
-export const ALERTS_PER_DAY_DEFAULT = 5;
+export const ALERTS_PER_DAY_DEFAULT = 10;
 
 /** Only matches at or above this score are sent as alerts. Lower ones stay on the dashboard. */
 export const NOTIFY_MIN_SCORE = 6;

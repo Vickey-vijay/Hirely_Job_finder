@@ -41,7 +41,7 @@ test("intake: answer each question, see the next one, and finish with a complete
     assert.equal((await p.send("POST", "/api/intake/answer", { key: "total_years", value: 0 })).status, 200);
     const answers: [string, unknown][] = [
       ["skills", ["SQL", "Excel"]], ["home_country", "IN"], ["work_countries", ["IN"]], ["remote_pref", "any"],
-      ["locations", ["Chennai"]], ["timezone", "Asia/Kolkata"], ["max_alerts_per_day", 5],
+      ["locations", ["Chennai"]], ["expected_salary", 1200000], ["timezone", "Asia/Kolkata"],
     ];
     for (const [key, value] of answers) {
       const r = await p.send("POST", "/api/intake/answer", { key, value });

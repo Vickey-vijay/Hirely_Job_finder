@@ -36,6 +36,11 @@ const LOOKING_OPTIONS: Option[] = [
   { value: "jobs", label: "Jobs" }, { value: "internships", label: "Internships" }, { value: "both", label: "Both" },
 ];
 
+const SALARY_MAX = 1_000_000_000;
+const CURRENCY: Record<string, string> = { IN: "INR", US: "USD", GB: "GBP", CA: "CAD", AU: "AUD", NZ: "NZD", SG: "SGD", AE: "AED", SA: "SAR", JP: "JPY", CH: "CHF",
+  DE: "EUR", FR: "EUR", NL: "EUR", IE: "EUR", ES: "EUR", PT: "EUR", IT: "EUR" };
+export const salaryCurrency = (country: string | null | undefined) => (country && CURRENCY[country]) || "USD";
+
 /** What is saved for this person, plus their profile (fallback for pre-fills). */
 export type IntakeCtx = {
   answers: Record<string, unknown>;
@@ -43,11 +48,11 @@ export type IntakeCtx = {
   profile: {
     roles: string[]; skills: string[]; locations: string[]; experience_years: number; field_years: number | null;
     home_country: string; work_countries: string[]; needs_sponsorship: boolean; timezone: string; remote_pref: string;
-    looking_for: LookingFor; max_alerts_per_day: number;
+    looking_for: LookingFor; expected_salary: number | null;
   };
 };
 
-export const CORE_KEYS = ["looking_for", "roles", "total_years", "skills", "home_country", "work_countries", "remote_pref", "locations", "timezone", "max_alerts_per_day"];
+export const CORE_KEYS = ["looking_for", "roles", "total_years", "skills", "home_country", "work_countries", "remote_pref", "locations", "expected_salary", "timezone"];
 
 const lookingFor = (c: IntakeCtx): LookingFor => (c.answers.looking_for ?? prefill(c, "looking_for")) as LookingFor;
 const wantsInternships = (c: IntakeCtx) => { const l = lookingFor(c); return l === "internships" || l === "both"; };
@@ -74,7 +79,7 @@ function prefill(c: IntakeCtx, key: string): unknown {
       const home = (prefill(c, "home_country") as string | null) ?? null;
       return (home && countryTz(home)) || c.profile.timezone || "Asia/Kolkata";
     }
-    case "max_alerts_per_day": return c.profile.max_alerts_per_day || 5;
+    case "expected_salary": return c.profile.expected_salary;
     default: return null;
   }
 }
@@ -127,9 +132,11 @@ function coreQuestions(c: IntakeCtx): Omit<Question, "answered" | "contradiction
   }
   qs.push(
     { key: "remote_pref", kind: "single", prompt: "Do you want remote, hybrid, on-site, or any?", options: REMOTE_OPTIONS, value: prefill(c, "remote_pref"), foundText: null, confidence: null },
-    { key: "locations", kind: "multi", max: 8, prompt: "Which cities do you prefer? Optional.", options: CITIES.map((x) => ({ value: x, label: x })), value: prefill(c, "locations"), ...fx(c, "locations") },
+    { key: "locations", kind: "multi", max: 15, prompt: "Which cities do you prefer? Optional. Pick from the list or type your own.", options: CITIES.map((x) => ({ value: x, label: x })), value: prefill(c, "locations"), ...fx(c, "locations") },
+    { key: "expected_salary", kind: "number", max: SALARY_MAX, prompt: interns
+        ? `What monthly or yearly stipend are you hoping for, as a yearly amount in ${salaryCurrency(home)}? Enter 0 for no preference.`
+        : `What yearly salary package are you hoping for, in ${salaryCurrency(home)}? Enter 0 for no preference.`, value: prefill(c, "expected_salary"), foundText: null, confidence: null },
     { key: "timezone", kind: "single", prompt: "Which time zone should your 9 AM morning summary use?", options: TZ_OPTIONS, value: prefill(c, "timezone"), foundText: null, confidence: null },
-    { key: "max_alerts_per_day", kind: "number", max: 10, prompt: "At most how many job alerts a day? Between 1 and 10.", value: prefill(c, "max_alerts_per_day"), foundText: null, confidence: null },
   );
   return qs;
 }
@@ -179,10 +186,8 @@ export function validate(c: IntakeCtx, key: string, raw: unknown): { ok: true; v
     case "bool": return typeof raw === "boolean" ? { ok: true, value: raw } : bad;
     case "number": {
       if (typeof raw !== "number" || !Number.isFinite(raw)) return bad;
-      const min = key === "max_alerts_per_day" ? 1 : 0;
       const max = q.max ?? 50;
-      if (raw < min || raw > max) return bad;
-      if (key === "max_alerts_per_day" && !Number.isInteger(raw)) return bad;
+      if (raw < 0 || raw > max) return bad;
       return { ok: true, value: Math.round(raw * 10) / 10 };
     }
     case "single": {
@@ -226,7 +231,7 @@ export function profilePatch(c: IntakeCtx, key: string, value: unknown): Record<
     case "remote_pref": return { remote_pref: value, remote_ok: value !== "onsite" };
     case "locations": return { locations: value };
     case "timezone": return { timezone: value };
-    case "max_alerts_per_day": return { max_alerts_per_day: value };
+    case "expected_salary": return { expected_salary: value, salary_currency: salaryCurrency((c.answers.home_country as string | undefined) ?? c.profile.home_country) };
     default: return {};
   }
 }
@@ -240,7 +245,7 @@ export function domainFor(roles: string[]): string {
 export const labelFor = (key: string): string => ({
   looking_for: "Jobs or internships", roles: "Target roles", total_years: "Total experience (years)", field_years: "Years in your field",
   skills: "Skills", home_country: "Country you live in", work_countries: "Countries you can work in", needs_sponsorship: "Need sponsorship",
-  remote_pref: "Remote preference", locations: "Preferred cities", timezone: "Time zone", max_alerts_per_day: "Alerts per day",
+  remote_pref: "Remote preference", locations: "Preferred cities", timezone: "Time zone", expected_salary: "Expected yearly salary",
   "contradiction:field_years": "Years in your field", "contradiction:role_skills": "Role check", "contradiction:seniority": "Seniority check",
 } as Record<string, string>)[key] ?? key;
 

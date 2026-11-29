@@ -33,7 +33,8 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const termsOk = (b: { acceptedTerms?: unknown; termsVersion?: unknown }) => b.acceptedTerms === true && b.termsVersion === TERMS_VERSION;
 
 export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
-  const isAdmin = (u: User) => u.isAdmin || cfg.adminEmails.includes(u.email.toLowerCase());
+  // Admin comes only from ADMIN_EMAILS on the server (the owner). The old database flag grants nothing.
+  const isAdmin = (u: User) => cfg.adminEmails.includes(u.email.toLowerCase());
   const publicUser = (u: User) => ({ id: u.id, name: u.name, email: u.email, picture: u.picture, isAdmin: isAdmin(u) });
   const app = express();
   app.disable("x-powered-by");

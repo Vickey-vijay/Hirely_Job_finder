@@ -16,7 +16,7 @@ export function PublicFrame({ children, wide = false }: { children: ReactNode; w
             <Link to="/pricing">Pricing</Link>
             <Link to="/about">About</Link>
             {user
-              ? <Link to="/dashboard" className="hx-pill small">Open my jobs</Link>
+              ? <Link to="/jobs" className="hx-pill small">Open my jobs</Link>
               : <Link to="/login" className="hx-pill small">Sign in</Link>}
           </nav>
         </header>

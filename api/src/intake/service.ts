@@ -5,7 +5,7 @@ import type { LookingFor } from "../match.js";
 
 /** Columns the intake may write on profiles. Whitelisted: the names below are never taken from input. */
 const COLUMNS = new Set(["looking_for", "roles", "headline", "experience_years", "field_years", "skills", "home_country", "work_countries",
-  "needs_sponsorship", "remote_pref", "remote_ok", "locations", "timezone", "max_alerts_per_day", "domain"]);
+  "needs_sponsorship", "remote_pref", "remote_ok", "locations", "timezone", "expected_salary", "salary_currency", "domain"]);
 
 /** Loads what is saved for this person: answers, the resume reading and the profile (as pre-fill fallback). */
 export async function loadContext(db: Db, userId: string): Promise<IntakeCtx> {
@@ -15,7 +15,7 @@ export async function loadContext(db: Db, userId: string): Promise<IntakeCtx> {
   }
   const p = (await db.query<Record<string, unknown>>(
     `select roles, skills, locations, experience_years::float8 as experience_years, field_years::float8 as field_years, home_country, work_countries,
-       needs_sponsorship, timezone, remote_pref, looking_for, max_alerts_per_day, resume_parse from profiles where user_id = $1`, [userId]))[0] ?? {};
+       needs_sponsorship, timezone, remote_pref, looking_for, expected_salary::float8 as expected_salary, resume_parse from profiles where user_id = $1`, [userId]))[0] ?? {};
   return {
     answers,
     parse: (p.resume_parse as ResumeParse | null) ?? null,
@@ -24,9 +24,27 @@ export async function loadContext(db: Db, userId: string): Promise<IntakeCtx> {
       experience_years: Number(p.experience_years ?? 0), field_years: p.field_years == null ? null : Number(p.field_years),
       home_country: (p.home_country as string) ?? "", work_countries: (p.work_countries as string[]) ?? [],
       needs_sponsorship: !!p.needs_sponsorship, timezone: (p.timezone as string) ?? "Asia/Kolkata", remote_pref: (p.remote_pref as string) ?? "any",
-      looking_for: ((p.looking_for as LookingFor) ?? "jobs"), max_alerts_per_day: Number(p.max_alerts_per_day ?? 5),
+      looking_for: ((p.looking_for as LookingFor) ?? "jobs"), expected_salary: p.expected_salary == null ? null : Number(p.expected_salary),
     },
   };
+}
+
+/** Copies the profile into the saved set-up answers (used when the profile page saves everything at once). */
+export async function syncAnswers(db: Db, userId: string) {
+  await db.query("delete from intake_answers where user_id = $1 and question_key like 'contradiction:%'", [userId]);
+  const ctx = await loadContext(db, userId);
+  const p = ctx.profile;
+  const values: Record<string, unknown> = {
+    looking_for: p.looking_for, roles: p.roles, total_years: p.experience_years, skills: p.skills, home_country: p.home_country || null,
+    work_countries: p.work_countries, remote_pref: p.remote_pref, locations: p.locations, expected_salary: p.expected_salary ?? 0, timezone: p.timezone,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null) continue;
+    await db.query(
+      `insert into intake_answers (user_id, question_key, value) values ($1, $2, $3::jsonb)
+       on conflict (user_id, question_key) do update set value = excluded.value, answered_at = now()`,
+      [userId, key, JSON.stringify(value)]);
+  }
 }
 
 export const isComplete = (ctx: IntakeCtx) => CORE_KEYS.every((k) => k in ctx.answers) && !nextQuestion(ctx);

@@ -1,3 +1,5 @@
+import { salaryCurrency } from "./intake/questions.js";
+import { syncAnswers } from "./intake/service.js";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import multer from "multer";
 import rateLimit from "express-rate-limit";
@@ -48,7 +50,7 @@ export const refundText = (email: string) =>
 
 export const PROFILE_COLS = `telegram_chat_id is not null as "telegramConnected", telegram_alerts as "telegramAlerts", headline, domain, roles, skills, locations,
   remote_ok as "remoteOk", remote_pref as "remotePref", looking_for as "lookingFor", experience_years::float8 as "experienceYears", field_years::float8 as "fieldYears",
-  home_country as "homeCountry", work_countries as "workCountries", needs_sponsorship as "needsSponsorship", timezone, max_alerts_per_day as "maxAlertsPerDay",
+  expected_salary::float8 as "expectedSalary", salary_currency as "salaryCurrency", home_country as "homeCountry", work_countries as "workCountries", needs_sponsorship as "needsSponsorship", timezone, max_alerts_per_day as "maxAlertsPerDay",
   email_instant as "emailInstant", email_digest as "emailDigest", promos_opt_in as "promosOptIn",
   resume_filename as "resumeFilename", resume_uploaded_at as "resumeUploadedAt", (length(resume_text) > 0) as "hasResume",
   alerts_paused as "alertsPaused", got_job_at as "gotJobAt", onboarded_at as "onboardedAt"`;
@@ -113,13 +115,15 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.put("/api/profile", ...write, profileLimiter, async (req, res) => {
     const u = U(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const roles = strList(b.roles, 3), skills = strList(b.skills, 40), locations = strList(b.locations, 8);
+    const roles = strList(b.roles, 3), skills = strList(b.skills, 40), locations = strList(b.locations, 15);
+    const salary = b.expectedSalary === undefined ? null : Number(b.expectedSalary);
     const years = Number(b.experienceYears);
     const workCountries = strList(b.workCountries, 10, 2).map((c) => c.toUpperCase());
     const homeCountry = typeof b.homeCountry === "string" ? b.homeCountry.toUpperCase() : "";
     const remotePref = typeof b.remotePref === "string" ? b.remotePref : "any";
     const lookingFor = typeof b.lookingFor === "string" ? b.lookingFor : "jobs";
     if (!roles.length) { res.status(400).json({ error: "roles_required" }); return; }
+    if (salary !== null && (!Number.isFinite(salary) || salary < 0 || salary > 1_000_000_000)) { res.status(400).json({ error: "invalid_answer" }); return; }
     if (!Number.isFinite(years) || years < 0 || years > 50) { res.status(400).json({ error: "invalid_experience" }); return; }
     if (homeCountry && !COUNTRY_CODES.includes(homeCountry)) { res.status(400).json({ error: "invalid_country" }); return; }
     if (workCountries.some((c) => !COUNTRY_CODES.includes(c))) { res.status(400).json({ error: "invalid_country" }); return; }
@@ -138,8 +142,11 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
         typeof b.timezone === "string" ? b.timezone : null, typeof b.promosOptIn === "boolean" ? b.promosOptIn : null]);
     if (typeof b.name === "string" && b.name.trim().length >= 2) await db.query("update users set name = $2 where id = $1", [u.id, b.name.trim().slice(0, 80)]);
     if (b.maxAlertsPerDay !== undefined) await db.query("update profiles set max_alerts_per_day = $2 where user_id = $1", [u.id, clampAlertsPerDay(b.maxAlertsPerDay)]);
-    // A changed profile makes old unsent matches stale: drop them and score again.
-    await db.query("delete from matches where user_id = $1 and notified_at is null and status = 'new'", [u.id]);
+    if (salary !== null) await db.query("update profiles set expected_salary = $2, salary_currency = $3 where user_id = $1", [u.id, salary, salaryCurrency(homeCountry)]);
+    // The step-by-step set-up reads its saved answers first, so they must follow what was just saved here.
+    await syncAnswers(db, u.id);
+    // A changed profile makes old unsent matches stale: drop them and score again. Saved jobs are kept.
+    await db.query("delete from matches where user_id = $1 and notified_at is null and status = 'new' and not saved", [u.id]);
     void pipeline.backfillUser(u.id).catch((e) => console.error("backfill failed:", e));
     res.json({ profile: await profileOf(u.id) });
   });
@@ -255,16 +262,38 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   });
 
   // ---------- Matches ----------
-  const MATCH_SELECT = `select m.id, m.score, m.reasons, nullif(m.why, '') as why, m.status, m.feedback, m.created_at as "createdAt",
+  const MATCH_SELECT = `select m.id, m.score, m.reasons, nullif(m.why, '') as why, m.status, m.feedback, m.saved, m.created_at as "createdAt",
       j.title, j.company, j.location, j.remote, j.url, j.salary, j.posted_at as "postedAt", j.active,
       j.job_type as "jobType", j.location_scope as "scope", j.countries,
       exists (select 1 from tailored_resumes t where t.match_id = m.id) as tailored
     from matches m join jobs j on j.id = m.job_id`;
 
+  /** The person's home dashboard: only real counts from their own matches. */
+  app.get("/api/dashboard", g.requireUser, async (req, res) => {
+    const u = U(req);
+    const [counts, week, top] = await Promise.all([
+      one<Record<string, number>>(`select
+          count(*) filter (where status = 'new')::int as "new",
+          count(*) filter (where status = 'new' and created_at > now() - interval '24 hours')::int as today,
+          count(*) filter (where status = 'new' and score >= 8)::int as strong,
+          count(*) filter (where saved)::int as saved,
+          count(*) filter (where status = 'applied')::int as applied
+        from matches where user_id = $1`, [u.id]),
+      db.query<{ day: string; count: number }>(`select to_char(d.day, 'YYYY-MM-DD') as day, count(m.id)::int as count
+        from generate_series(current_date - 6, current_date, interval '1 day') as d(day)
+        left join matches m on m.user_id = $1 and m.created_at >= d.day and m.created_at < d.day + interval '1 day'
+        group by d.day order by d.day`, [u.id]),
+      db.query(`select m.id, m.score, j.title, j.company, j.location from matches m join jobs j on j.id = m.job_id
+        where m.user_id = $1 and m.status = 'new' order by m.score desc, m.created_at desc limit 6`, [u.id]),
+    ]);
+    res.json({ counts, week, top });
+  });
+
   app.get("/api/matches", g.requireUser, async (req, res) => {
     const u = U(req);
+    const saved = req.query.status === "saved";
     const status = ["new", "applied", "dismissed"].includes(String(req.query.status)) ? String(req.query.status) : "new";
-    const rows = await db.query(`${MATCH_SELECT} where m.user_id = $1 and m.status = $2 order by date_trunc('day', m.created_at) desc, m.score desc, m.created_at desc limit 100`, [u.id, status]);
+    const rows = await db.query(`${MATCH_SELECT} where m.user_id = $1 and ${saved ? "m.saved and $2::text = 'saved'" : "m.status = $2"} order by date_trunc('day', m.created_at) desc, m.score desc, m.created_at desc limit 100`, [u.id, saved ? "saved" : status]);
     res.json({ matches: rows, subscribed: !!(await billing.live(u.id)) });
   });
 
@@ -292,10 +321,11 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   });
 
   app.patch("/api/matches/:id", ...write, async (req, res) => {
-    const b = (req.body ?? {}) as { status?: unknown; feedback?: unknown };
+    const b = (req.body ?? {}) as { status?: unknown; feedback?: unknown; saved?: unknown };
+    const saved = typeof b.saved === "boolean" ? b.saved : null;
     const status = ["new", "applied", "dismissed"].includes(String(b.status)) ? String(b.status) : null;
     const feedback = ["good", "bad"].includes(String(b.feedback)) ? String(b.feedback) : null;
-    const row = await one("update matches set status = coalesce($3, status), feedback = coalesce($4, feedback) where id = $1 and user_id = $2 returning id", [req.params.id, U(req).id, status, feedback]);
+    const row = await one("update matches set status = coalesce($3, status), feedback = coalesce($4, feedback), saved = coalesce($5::boolean, saved) where id = $1 and user_id = $2 returning id", [req.params.id, U(req).id, status, feedback, saved]);
     if (!row) { res.status(404).json({ error: "not_found" }); return; }
     res.json({ ok: true });
   });

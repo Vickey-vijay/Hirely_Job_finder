@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Briefcase, ChatCircleDots, CreditCard, GearSix, ShieldCheck, Sparkle, SignOut } from "@phosphor-icons/react";
+import { Briefcase, ChatCircleDots, CreditCard, GearSix, House, ShieldCheck, Sparkle, SignOut, UserCircle } from "@phosphor-icons/react";
 import Pet, { type PetMood } from "../design/Pet";
 import { useAuth } from "../auth";
 import { useAccount } from "../account";
@@ -96,9 +96,11 @@ export function CreditsSummary({ credits, onRail = false }: { credits: Credits; 
 /* ---------- The shared frame: rail on desktop, bottom bar on phones ---------- */
 
 const NAV = [
-  { to: "/dashboard", label: "Jobs", Icon: Briefcase },
+  { to: "/dashboard", label: "Home", Icon: House },
+  { to: "/jobs", label: "Jobs", Icon: Briefcase },
   { to: "/ai", label: "AI Resume", Icon: Sparkle },
   { to: "/ask", label: "Ask the team", Icon: ChatCircleDots },
+  { to: "/profile", label: "Profile", Icon: UserCircle },
   { to: "/plans", label: "Plans", Icon: CreditCard },
   { to: "/settings", label: "Settings", Icon: GearSix },
 ] as const;
@@ -124,13 +126,15 @@ export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "w
       <div className={`hx-window ${variant}`}>
         <aside className="hx-rail" aria-label="Account and navigation">
           <div className="hx-me">
-            <div className="hx-avatar" aria-hidden>{first.slice(0, 1).toUpperCase()}</div>
+            <NavLink to="/profile" className="hx-press hx-avatar" aria-label="Open your profile">
+              {user?.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : first.slice(0, 1).toUpperCase()}
+            </NavLink>
             <h2>Hi, {first}!</h2>
             <p>{sub ? `${sub.planName} plan` : "No plan yet"} &middot; {newCount} new {newCount === 1 ? "match" : "matches"}</p>
           </div>
           <nav className="hx-nav" aria-label="Main">
             {items.map(({ to, label, Icon }) => (
-              <NavLink key={to} to={to} className="hx-press">
+              <NavLink key={to} to={to} className={`hx-press ${to === "/plans" || to === "/admin" ? "nav-extra" : ""}`}>
                 <Icon size={20} weight="fill" aria-hidden />
                 <span>{label}</span>
               </NavLink>

@@ -133,7 +133,7 @@ export default function Onboarding() {
 
   return (
     <AppFrame variant="wide">
-      <main className="hx-main narrow" id="main" aria-labelledby="onb-title">
+      <main className="hx-main onb" id="main" aria-labelledby="onb-title">
         <header>
           <h1 id="onb-title" className="hx-h1">{stage === "resume" ? "Start with your resume" : stage === "summary" ? "Check your details" : stage === "preview" ? "Your first look" : "A few quick questions"}</h1>
           {stage === "chat" && progress.total > 0 && <span className="hx-badge">Question {n} of {progress.total}</span>}
@@ -178,7 +178,7 @@ export default function Onboarding() {
             <ErrorLine msg={error} />
             <div className="hx-row" style={{ justifyContent: "flex-start" }}>
               <button type="button" className="hx-press hx-pill" onClick={() => setStage("preview")} disabled={!view?.complete}>Looks right</button>
-              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/dashboard")}>Skip to my jobs</button>
+              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/jobs")}>Skip to my jobs</button>
             </div>
           </section>
         )}
@@ -199,17 +199,18 @@ export default function Onboarding() {
               </div>
             )}
             {preview && preview.examples.length > 0 && (
-              <div className="hx-stack">
+              <div className="hx-found">
                 {preview.examples.map((ex) => (
                   <div key={ex.title + ex.company} className="hx-card plain">
-                    <b className="hx-h2" style={{ fontSize: 15 }}>{ex.title}</b>
-                    <p className="hx-sub">{ex.company}{ex.location ? `, ${ex.location}` : ""} &middot; {ex.score}/10</p>
+                    <p className="hx-company">{ex.company}</p>
+                    <b className="hx-h2">{ex.title}</b>
+                    <p className="hx-sub">{ex.location ? `${ex.location} · ` : ""}{ex.score}/10 match</p>
                   </div>
                 ))}
               </div>
             )}
             <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <button type="button" className="hx-press hx-pill" onClick={() => nav("/dashboard")}>Go to my jobs</button>
+              <button type="button" className="hx-press hx-pill" onClick={() => nav("/jobs")}>Go to my jobs</button>
               <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/plans")}>Choose a plan</button>
             </div>
           </section>
@@ -325,11 +326,11 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
         <form className="hx-row" style={{ justifyContent: "flex-start" }} onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(n); }}>
           <label className="hx-field" style={{ width: 160 }}>
             <span className="sr">Answer</span>
-            <input className="hx-input" type="number" inputMode="decimal" min={q.key === "max_alerts_per_day" ? 1 : 0} max={q.max ?? 50} step={q.key === "max_alerts_per_day" ? 1 : 0.5}
+            <input className="hx-input" type="number" inputMode="decimal" min={0} max={q.max ?? 50} step={q.key === "expected_salary" ? 1 : 0.5}
               value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-describedby="num-hint" />
           </label>
           <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={busy}>{busy ? <span className="hx-spin" aria-hidden /> : null} Save</button>
-          <span id="num-hint" className="hx-hint" style={{ width: "100%" }}>{q.key === "max_alerts_per_day" ? "Between 1 and 10." : `Between 0 and ${q.max ?? 50}.`}</span>
+          <span id="num-hint" className="hx-hint" style={{ width: "100%" }}>{q.key === "expected_salary" ? "A yearly amount, numbers only. Enter 0 for no preference." : `Between 0 and ${q.max ?? 50}.`}</span>
         </form>
       )}
       {!askPrefill && q.kind === "multi" && q.options && (
@@ -338,7 +339,7 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
           <div className="hx-chips" role="group" aria-label={q.prompt} style={{ maxHeight: 260, overflowY: "auto" }}>
             {q.options
               .filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
-              .slice(0, 80)
+              .slice(0, 250)
               .map((o) => (
                 <button key={o.value} type="button" className="hx-press hx-chip" aria-pressed={picked.includes(o.value)} disabled={busy}
                   onClick={() => setPicked((p) => (p.includes(o.value) ? p.filter((x) => x !== o.value) : p.length >= (q.max ?? 10) ? p : [...p, o.value]))}>{o.label}</button>
@@ -346,7 +347,7 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
           </div>
           {q.key !== "work_countries" && (
             <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <input className="hx-input" style={{ maxWidth: 280 }} placeholder="Add your own" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}
+              <input className="hx-input" style={{ maxWidth: 280 }} placeholder="Not in the list? Type it, then press Enter" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const c = custom.trim(); if (c && !picked.includes(c)) setPicked([...picked, c].slice(0, q.max ?? 10)); setCustom(""); } }} />
             </div>
           )}

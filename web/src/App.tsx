@@ -6,8 +6,10 @@ import Landing, { Pricing } from "./pages/Landing";
 import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
 import Jobs from "./pages/Jobs";
+import Home from "./pages/Home";
 import AiResume from "./pages/AiResume";
 import Ask from "./pages/Ask";
+import Profile from "./pages/Profile";
 import Plans from "./pages/Plans";
 import Settings from "./pages/Settings";
 import Admin from "./pages/Admin";
@@ -38,8 +40,9 @@ export default function App() {
       <Route path="/refunds" element={<Refunds />} />
       <Route path="/contact" element={<Contact />} />
       <Route path="/welcome" element={<Private onboarded={false}><Onboarding /></Private>} />
-      <Route path="/profile" element={<Navigate to="/welcome?review=1" replace />} />
-      <Route path="/dashboard" element={<Private><Jobs /></Private>} />
+      <Route path="/profile" element={<Private><Profile /></Private>} />
+      <Route path="/dashboard" element={<Private><Home /></Private>} />
+      <Route path="/jobs" element={<Private><Jobs /></Private>} />
       <Route path="/ai" element={<Private><AiResume /></Private>} />
       <Route path="/ask" element={<Private><Ask /></Private>} />
       <Route path="/plans" element={<Private onboarded={false}><Plans /></Private>} />

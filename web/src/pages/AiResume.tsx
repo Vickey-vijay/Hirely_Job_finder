@@ -29,6 +29,7 @@ export default function AiResume() {
   const [tailored, setTailored] = useState<{ content: string; unverified: string[]; createdAt?: string; title?: string; company?: string } | null>(null);
   const [tailorBusy, setTailorBusy] = useState(false);
   const [tailorErr, setTailorErr] = useState("");
+  const [jobSearch, setJobSearch] = useState("");
 
   useEffect(() => {
     api.resumeCheck().then((r) => { setCheck(r.check); }).catch(() => setCheck(null));
@@ -86,7 +87,7 @@ export default function AiResume() {
 
   return (
     <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="ai-title">
+      <main className="hx-main onb" aria-labelledby="ai-title">
         <header>
           <div>
             <h1 id="ai-title" className="hx-h1">AI Resume</h1>
@@ -112,6 +113,52 @@ export default function AiResume() {
           </div>
         )}
 
+        <div className="hx-aigrid">
+          <div className="hx-aicol">
+        {/* Tailored resume */}
+        <section className="hx-card plain hx-stack" aria-labelledby="tr-title" style={{ gap: 12 }}>
+          <div>
+            <h2 id="tr-title" className="hx-h2">Tailored resume for one job</h2>
+            <p className="hx-hint">Rewrites your resume for one job. It only uses facts from your resume. Check every line before you send it. Once written, it is saved for that job and opening it again is free.</p>
+          </div>
+          <input className="hx-input" value={jobSearch} onChange={(e) => setJobSearch(e.target.value)} placeholder="Search by company or job title" aria-label="Search your jobs" disabled={!matches?.length} />
+          {matches === null && <Loading label="Loading your jobs" />}
+          {matches && matches.length === 0 && <p className="hx-sub">No new matches yet. Jobs appear here as we find them.</p>}
+          {matches && matches.length > 0 && (
+            <div className="hx-pick" role="listbox" aria-label="Choose a job">
+              {matches.filter((m) => `${m.company} ${m.title}`.toLowerCase().includes(jobSearch.trim().toLowerCase())).map((m) => (
+                <button key={m.id} type="button" role="option" aria-selected={matchId === m.id} className="hx-press hx-pickrow" onClick={() => { setMatchId(m.id); setTailorErr(""); }}>
+                  <span className="mono" aria-hidden>{m.company.slice(0, 1)}</span>
+                  <span className="text"><b>{m.company}</b><span>{m.title}</span></span>
+                  <span className="pts">{m.score}/10</span>
+                </button>
+              ))}
+              {!matches.some((m) => `${m.company} ${m.title}`.toLowerCase().includes(jobSearch.trim().toLowerCase())) && <p className="hx-sub" style={{ padding: 12 }}>No job matches that search.</p>}
+            </div>
+          )}
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <button type="button" className={`hx-press hx-pill ${tailorBusy ? "is-busy" : ""}`} disabled={!!blocked || !matchId || tailorBusy} onClick={runTailor}>
+              {tailorBusy ? <span className="hx-spin" aria-hidden /> : null} {tailored ? "Open saved tailored resume" : `Write tailored resume (${cost.tailor} credits)`}
+            </button>
+            <span className="hx-hint">{matchId ? `Chosen: ${matches?.find((m) => m.id === matchId)?.company ?? "your job"}` : "Choose a job from the list."}</span>
+          </div>
+          <ErrorLine msg={tailorErr} />
+          {tailored && (
+            <div className="hx-stack" style={{ gap: 12 }}>
+              {tailored.unverified.length > 0 && (
+                <div className="hx-notice warn" role="note">
+                  <b>Check these before you use the resume.</b> They are not clearly in your resume: {tailored.unverified.join(", ")}.
+                </div>
+              )}
+              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "var(--window)", borderRadius: 20, padding: 18, margin: 0, fontSize: 14, lineHeight: 1.55, maxHeight: 420, overflow: "auto", fontWeight: 600 }}>{tailored.content}</pre>
+              <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+                <a className="hx-press hx-pill quiet small" href={api.tailorWordUrl(matchId)} download>Download Word file</a>
+              </div>
+            </div>
+          )}
+        </section>
+          </div>
+          <div className="hx-aicol">
         {/* Build Score */}
         <section className="hx-card plain hx-stack" aria-labelledby="bs-title" style={{ gap: 14 }}>
           <div className="hx-row">
@@ -183,46 +230,14 @@ export default function AiResume() {
                   <b className="hx-h2" style={{ fontSize: 15 }}>{p.title}</b>
                   <span className="hx-sub">{p.company}{p.location ? `, ${p.location}` : ""} &middot; {p.score}/10</span>
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{p.reason}</span>
-                  <span><Link className="hx-link" to="/dashboard">Open it in my jobs</Link></span>
+                  <span><Link className="hx-link" to="/jobs">Open it in my jobs</Link></span>
                 </li>
               ))}
             </ol>
           )}
         </section>
-
-        {/* Tailored resume */}
-        <section className="hx-card plain hx-stack" aria-labelledby="tr-title" style={{ gap: 12 }}>
-          <div>
-            <h2 id="tr-title" className="hx-h2">Tailored resume for one job</h2>
-            <p className="hx-hint">Rewrites your resume for one job. It only uses facts from your resume. Check every line before you send it. Once written, it is saved for that job and opening it again is free.</p>
           </div>
-          <div className="hx-row" style={{ alignItems: "flex-end", justifyContent: "flex-start" }}>
-            <label className="hx-field" style={{ flex: "1 1 260px", maxWidth: 460 }}>
-              <span>Job</span>
-              <select className="hx-input" value={matchId} onChange={(e) => { setMatchId(e.target.value); setTailorErr(""); }} disabled={!matches || matches.length === 0}>
-                <option value="">{matches === null ? "Loading your jobs" : matches.length ? "Choose a job" : "No new matches yet"}</option>
-                {(matches ?? []).map((m) => <option key={m.id} value={m.id}>{m.title}, {m.company} ({m.score}/10)</option>)}
-              </select>
-            </label>
-            <button type="button" className={`hx-press hx-pill ${tailorBusy ? "is-busy" : ""}`} disabled={!!blocked || !matchId || tailorBusy} onClick={runTailor}>
-              {tailorBusy ? <span className="hx-spin" aria-hidden /> : null} {tailored ? "Open saved tailored resume" : `Write tailored resume (${cost.tailor} credits)`}
-            </button>
-          </div>
-          <ErrorLine msg={tailorErr} />
-          {tailored && (
-            <div className="hx-stack" style={{ gap: 12 }}>
-              {tailored.unverified.length > 0 && (
-                <div className="hx-notice warn" role="note">
-                  <b>Check these before you use the resume.</b> They are not clearly in your resume: {tailored.unverified.join(", ")}.
-                </div>
-              )}
-              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "var(--window)", borderRadius: 20, padding: 18, margin: 0, fontSize: 14, lineHeight: 1.55, maxHeight: 420, overflow: "auto", fontWeight: 600 }}>{tailored.content}</pre>
-              <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-                <a className="hx-press hx-pill quiet small" href={api.tailorWordUrl(matchId)} download>Download Word file</a>
-              </div>
-            </div>
-          )}
-        </section>
+        </div>
       </main>
     </AppFrame>
   );

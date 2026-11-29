@@ -32,6 +32,7 @@ export type User = { id: string; name: string; email: string; picture: string | 
 
 export type Profile = {
   telegramConnected: boolean; telegramAlerts: boolean; headline: string | null; domain: string | null;
+  expectedSalary: number | null; salaryCurrency: string;
   roles: string[]; skills: string[]; locations: string[]; remoteOk: boolean; remotePref: "remote" | "hybrid" | "onsite" | "any";
   lookingFor: "jobs" | "internships" | "both"; experienceYears: number | null; fieldYears: number | null;
   homeCountry: string | null; workCountries: string[]; needsSponsorship: boolean; timezone: string;
@@ -50,9 +51,15 @@ export type Account = {
   matches: { total: number; today: number; best: number | null };
 };
 
+export type Dashboard = {
+  counts: { new: number; today: number; strong: number; saved: number; applied: number };
+  week: { day: string; count: number }[];
+  top: { id: string; score: number; title: string; company: string; location: string }[];
+};
+
 export type Match = {
   id: string; score: number; reasons: string[]; why: string | null; status: "new" | "applied" | "dismissed";
-  feedback: "good" | "bad" | null; createdAt: string; title: string; company: string; location: string; remote: boolean;
+  feedback: "good" | "bad" | null; saved: boolean; createdAt: string; title: string; company: string; location: string; remote: boolean;
   url: string; salary: string | null; postedAt: string | null; active: boolean; jobType: "job" | "internship";
   scope: "country" | "region" | "worldwide" | "unknown"; countries: string[]; tailored: boolean;
 };
@@ -200,9 +207,10 @@ export const api = {
   intakeSummary: () => call<{ items: { key: string; label: string; value: unknown; contradiction: boolean }[]; complete: boolean }>("GET", "/api/intake/summary"),
 
   // Matches and supply
-  matches: (status: "new" | "applied" | "dismissed") => call<{ matches: Match[]; subscribed: boolean }>("GET", `/api/matches${qs({ status })}`),
+  matches: (status: "new" | "applied" | "dismissed" | "saved") => call<{ matches: Match[]; subscribed: boolean }>("GET", `/api/matches${qs({ status })}`),
+  dashboard: () => call<Dashboard>("GET", "/api/dashboard"),
   preview: () => call<Preview>("GET", "/api/matches/preview"),
-  updateMatch: (id: string, b: { status?: "new" | "applied" | "dismissed"; feedback?: "good" | "bad" }) => call<{ ok: true }>("PATCH", `/api/matches/${encodeURIComponent(id)}`, b),
+  updateMatch: (id: string, b: { status?: "new" | "applied" | "dismissed"; feedback?: "good" | "bad"; saved?: boolean }) => call<{ ok: true }>("PATCH", `/api/matches/${encodeURIComponent(id)}`, b),
   tailor: (id: string) => call<{ content: string; unverified: string[]; charged: boolean; creditCost: number }>("POST", `/api/matches/${encodeURIComponent(id)}/tailor`, {}),
   tailored: (id: string) => call<{ content: string; createdAt: string; title: string; company: string; url: string; unverified: string[] }>("GET", `/api/matches/${encodeURIComponent(id)}/tailor`),
   tailorWordUrl: (id: string) => `/api/matches/${encodeURIComponent(id)}/tailor.docx`,

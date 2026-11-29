@@ -177,14 +177,14 @@ test("resume parser: overlapping ranges count once", () => {
 const coreAnswers = (over: Record<string, unknown> = {}): Record<string, unknown> => {
   const a: Record<string, unknown> = {
     looking_for: "jobs", roles: ["Data Analyst"], total_years: 2, skills: ["SQL"], home_country: "IN", work_countries: ["IN"],
-    remote_pref: "any", locations: ["Chennai"], timezone: "Asia/Kolkata", max_alerts_per_day: 5,
+    remote_pref: "any", locations: ["Chennai"], timezone: "Asia/Kolkata", expected_salary: null,
   };
   for (const k of CORE_KEYS) if (!(k in a)) a[k] = null;
   return { ...a, ...over };
 };
 const emptyCtx = (over: Partial<IntakeCtx> = {}): IntakeCtx => ({
   answers: {}, parse: null,
-  profile: { roles: [], skills: [], locations: [], experience_years: 0, field_years: null, home_country: "", work_countries: [], needs_sponsorship: false, timezone: "Asia/Kolkata", remote_pref: "any", looking_for: "jobs", max_alerts_per_day: 5 },
+  profile: { roles: [], skills: [], locations: [], experience_years: 0, field_years: null, home_country: "", work_countries: [], needs_sponsorship: false, timezone: "Asia/Kolkata", remote_pref: "any", looking_for: "jobs", expected_salary: null },
   ...over,
 });
 
@@ -219,7 +219,9 @@ test("intake: pre-fill says 'We found X' from the resume, and the value is saved
   const roles = listQuestions(emptyCtx({ parse, answers: { looking_for: "jobs" } })).find((q) => q.key === "roles");
   assert.ok(roles?.foundText?.includes("Senior Data Analyst"));
   assert.deepEqual(validate(emptyCtx(), "total_years", 2.5), { ok: true, value: 2.5 });
-  assert.equal(validate(emptyCtx(), "max_alerts_per_day", 11).ok, false, "alerts are 1..10");
+  assert.equal(validate(emptyCtx(), "max_alerts_per_day", 5).ok, false, "the alerts question is no longer asked");
+  assert.equal(validate(emptyCtx(), "expected_salary", 1200000).ok, true);
+  assert.equal(validate(emptyCtx(), "expected_salary", -1).ok, false, "salary cannot be negative");
   assert.equal(validate(emptyCtx(), "timezone", "Mars/Base").ok, false);
   assert.equal(validate(emptyCtx(), "work_countries", ["ZZ"]).ok, false);
 });
