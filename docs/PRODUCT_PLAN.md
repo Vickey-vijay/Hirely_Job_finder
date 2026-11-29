@@ -47,3 +47,27 @@ Visual redesign from the founder's references, top-up pack, USD billing, WhatsAp
 ## Where this differs from the Opus decision
 - Opus suggested one AI resume reading for Basic users too. Not followed: the founder said Basic has no AI.
 - Opus put the Rs 49 top-up in the launch list. Deferred to keep launch quick.
+
+## Founder decisions, 29 Nov 2026 (second round). These override anything above.
+- **AI pricing:** the four AI features become one "AI Resume Check and Build Score" offer, up to Rs 599. Usage **credits**, not monthly message counts. Top-up when used up. A Basic user's AI top-up is Rs 499 (599 - 99). Every pack shows its **expiry date** and a **used / remaining bar**. Final table and credit numbers: pending Opus review.
+- **No supply:** do not block or turn the person away. Say it is a new niche for us, email the founder automatically, and say we are working to add it within 24 hours (only for niches we do not cover yet). Tell the user when it is added. This replaces "0 jobs: no pay button".
+- **Refund:** only the Rs 99 basic price is refunded, never the AI price. The user emails customer support (address to be created).
+- **Chatbot:** acts as our loyal, trustworthy staff member who never gives up on the user. It only uses what that user's own dashboard shows (their profile, resume, matches, credits). It cannot search for jobs. Strong prompt-injection defences: no tools that change data, server-side scoping to the signed-in user, resume and job text treated as data, output shown as plain text, refusal of out-of-scope requests, length and rate limits, injection tests.
+- **Design:** premium, following the founder's reference (docs/design/): dark rounded sidebar, job list beside a detail pane, soft pastel tags, a ring chart, black pill buttons, premium icons. Only features we have discussed (no messages inbox, no made-up stats). Buttons must visibly respond to a press. Easy onboarding and walkthrough. Avoid generic AI-made page patterns.
+
+## Credit pricing (Opus decision, 29 Nov 2026). Replaces the AI limits table above.
+| Product | Price | Type | Includes |
+|---|---|---|---|
+| Basic | Rs 99/month | subscription | 1 niche, alerts, dashboard; 20 trial AI credits once (14 days) |
+| Plus | Rs 199/month | subscription | up to 3 niches, alerts; 50 AI credits each billing month (no rollover) |
+| AI Resume Check & Build Score pack (also the top-up) | Rs 499 | one-time order, never auto-renews | 500 credits, 90 days; needs an active Basic or Plus plan |
+| Bundle shown as "Rs 599" | 99 + 499 | first month Basic (then Rs 99/month) + one pack | state both parts; nothing pre-ticked |
+
+Credit costs: resume check with Build Score 3; tailored resume 4; best-jobs pick 4; chat 1 (context up to 4k tokens) or 2 (4k to 8k, older history cut at 8k); resume reading 0 (max 3 per 30 days, only for users who hold credits). Hard caps per call (input/output tokens): check 8k/2k, tailor 8k/2.5k, picker 14k/2k, chat 8k/800. Charge only after a successful answer; check balance first (reserve, then commit or release). Spend soonest-expiring credits first. Buying a pack while pack credits remain moves them all to the new 90-day date; pack balance capped at 1,500 (refuse a purchase that would exceed it, before payment). 30 AI actions per hour per user, at most 1 retry. UI: used/remaining bar with the expiry date; cost shown on each AI button; never show tokens or a rupee value per credit; never "unlimited", "guaranteed job" or "ATS approved". The Build Score is described as Hirely's score of how well the resume matches the role.
+
+Founder's cost: Plus user about Rs 2.4/month typical, Rs 5 worst. Pack user about Rs 7.6 typical, Rs 50 worst (all 500 credits). Anthropic prepaid load and monthly spend limit: 10 pack users $10 / $10; 50: $25 / $30; 200: $50 with $25 auto-reload under $10 / $120.
+
+Refund: only Rs 99, never AI credits, by email to the support address.
+
+## Design skills reviewed (nothing installed)
+taste-skill ships Node scripts and a stop hook; impeccable installs hooks, downloads a binary and has a mode that can run agent CLIs without a sandbox; img2threejs makes 3D models, which this design does not need. Decision: install none. Use the published anti-slop checklist and the founder's reference; Playwright (already on this machine) for screenshots.
