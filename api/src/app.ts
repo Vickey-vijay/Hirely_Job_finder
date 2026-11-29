@@ -6,14 +6,17 @@ import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import type { Config } from "./config.js";
 import type { Mailer } from "./mailer.js";
-import type { Profile, Store, User } from "./store.js";
+import { GoogleAccountConflict, type Profile, type Store, type User } from "./store.js";
 import { mountProduct, type ProductDeps } from "./routes.js";
+import { TERMS_VERSION } from "./legal.js";
 
 export const COOKIE = "hirely_session";
 const SESSION_DAYS = 30;
 const CODE_TTL_MIN = 10;
-const MAX_CODES_PER_WINDOW = 3; // per email per 10 minutes
-const MAX_ATTEMPTS = 5;
+const MAX_CODES_PER_WINDOW = 3; // codes per email per 10 minutes
+const MAX_ATTEMPTS_PER_CODE = 5;
+const MAX_ATTEMPTS_PER_EMAIL = 5; // guesses across all codes for one email per 10 minutes
+const CONFLICT_MESSAGE = "This email is already linked to a different Google account. Sign in with the Google account you used before, or contact us for help.";
 
 export type Deps = {
   cfg: Config;
@@ -25,8 +28,9 @@ export type Deps = {
   product?: Omit<ProductDeps, "cfg" | "emailLogin">;
 };
 
-
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+/** Sign-in requires the person to accept the current Terms and Privacy Policy version. */
+const termsOk = (b: { acceptedTerms?: unknown; termsVersion?: unknown }) => b.acceptedTerms === true && b.termsVersion === TERMS_VERSION;
 
 export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   const isAdmin = (u: User) => u.isAdmin || cfg.adminEmails.includes(u.email.toLowerCase());
@@ -53,15 +57,28 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
   const cookieOptions = {
-    httpOnly: true,         // JavaScript can't read it, so XSS can't steal it
+    httpOnly: true,         // JavaScript cannot read it, so XSS cannot steal it
     secure: cfg.production, // HTTPS only in production
     sameSite: "lax" as const,
     path: "/",
   };
 
+  // The token carries the account session version (sv). Logout bumps the version, so older tokens stop working.
   const startSession = (res: Response, user: User) => {
-    const token = jwt.sign({ sub: user.id }, cfg.jwtSecret, { expiresIn: `${SESSION_DAYS}d`, issuer: "hirely" });
+    const token = jwt.sign({ sub: user.id, sv: user.sessionVersion }, cfg.jwtSecret, { expiresIn: `${SESSION_DAYS}d`, issuer: "hirely" });
     res.cookie(COOKIE, token, { ...cookieOptions, maxAge: SESSION_DAYS * 86_400_000 });
+  };
+
+  /** The signed-in user, or undefined for a missing, expired, tampered or revoked session. */
+  const sessionUser = async (req: Request): Promise<User | undefined> => {
+    const token = req.cookies?.[COOKIE] as string | undefined;
+    if (!token) return undefined;
+    try {
+      const { sub, sv } = jwt.verify(token, cfg.jwtSecret, { issuer: "hirely" }) as { sub: string; sv?: number };
+      const user = await store.get(sub);
+      if (user && sv === user.sessionVersion) return user;
+    } catch { /* expired or tampered */ }
+    return undefined;
   };
 
   const hashCode = (email: string, code: string) =>
@@ -72,11 +89,13 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   // ---- Google ----
   app.post("/api/auth/google", limiter, originGuard, async (req, res) => {
     if (!cfg.googleClientId) { res.status(503).json({ error: "google_login_disabled" }); return; }
-    const credential = (req.body as { credential?: unknown })?.credential;
+    const body = (req.body ?? {}) as { credential?: unknown; acceptedTerms?: unknown; termsVersion?: unknown };
+    const credential = body.credential;
     if (typeof credential !== "string" || credential.length < 20 || credential.length > 4096) {
       res.status(400).json({ error: "bad_request" });
       return;
     }
+    if (!termsOk(body)) { res.status(400).json({ error: "terms_required" }); return; }
     let profile: Profile;
     try {
       profile = await verifyGoogle(credential);
@@ -84,7 +103,13 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
       res.status(401).json({ error: "invalid_google_token" });
       return;
     }
-    const user = await store.upsertFromGoogle(profile);
+    let user: User;
+    try {
+      user = await store.upsertFromGoogle(profile, TERMS_VERSION);
+    } catch (e) {
+      if (e instanceof GoogleAccountConflict) { res.status(409).json({ error: "google_account_conflict", message: CONFLICT_MESSAGE }); return; }
+      throw e;
+    }
     startSession(res, user);
     res.json({ user: publicUser(user) });
   });
@@ -100,6 +125,8 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
       return;
     }
     if (!mailer.enabled) { res.status(503).json({ error: "email_login_disabled" }); return; }
+    // Global daily cap on codes sent, so a flood of requests cannot run up the mail bill.
+    if ((await store.codesSentSince(24)) >= cfg.emailCodesPerDay) { res.status(503).json({ error: "email_codes_full" }); return; }
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     await store.createChallenge(email, hashCode(email, code), CODE_TTL_MIN);
     try {
@@ -114,59 +141,53 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
 
   // ---- Email code: step 2, verify ----
   app.post("/api/auth/email/verify", limiter, originGuard, async (req, res) => {
-    const { email: rawEmail, code } = (req.body ?? {}) as { email?: unknown; code?: unknown };
+    const { email: rawEmail, code, acceptedTerms, termsVersion } = (req.body ?? {}) as { email?: unknown; code?: unknown; acceptedTerms?: unknown; termsVersion?: unknown };
     const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email) || typeof code !== "string" || !/^\d{6}$/.test(code)) {
       res.status(400).json({ error: "bad_request" });
       return;
     }
-    const ch = await store.openChallenge(email);
-    if (!ch || ch.attempts >= MAX_ATTEMPTS) { res.status(401).json({ error: "invalid_code" }); return; }
+    if (!termsOk({ acceptedTerms, termsVersion })) { res.status(400).json({ error: "terms_required" }); return; }
+
+    // Count the attempt first, atomically, then compare. Parallel guesses cannot all pass the limit.
+    const ch = await store.claimAttempt(email);
+    if ((await store.attemptsSince(email, CODE_TTL_MIN)) > MAX_ATTEMPTS_PER_EMAIL) {
+      res.status(429).json({ error: "too_many_attempts" });
+      return;
+    }
+    if (!ch || ch.attempts > MAX_ATTEMPTS_PER_CODE) { res.status(401).json({ error: "invalid_code" }); return; }
 
     const given = Buffer.from(hashCode(email, code), "hex");
     const stored = Buffer.from(ch.codeHash, "hex");
     if (given.length !== stored.length || !timingSafeEqual(given, stored)) {
-      await store.bumpAttempts(ch.id);
       res.status(401).json({ error: "invalid_code" });
       return;
     }
     await store.consumeChallenge(ch.id); // single use
-    const user = await store.upsertFromEmail(email);
+    const user = await store.upsertFromEmail(email, TERMS_VERSION);
     startSession(res, user);
     res.json({ user: publicUser(user) });
   });
 
   app.get("/api/auth/me", async (req, res) => {
-    const token = req.cookies?.[COOKIE] as string | undefined;
-    if (token) {
-      try {
-        const { sub } = jwt.verify(token, cfg.jwtSecret, { issuer: "hirely" }) as { sub: string };
-        const user = await store.get(sub);
-        if (user) {
-          res.json({ user: publicUser(user) });
-          return;
-        }
-      } catch { /* expired or tampered: fall through */ }
-      res.clearCookie(COOKIE, cookieOptions);
-    }
+    const user = await sessionUser(req);
+    if (user) { res.json({ user: publicUser(user) }); return; }
+    res.clearCookie(COOKIE, cookieOptions);
     res.status(401).json({ error: "unauthenticated" });
   });
 
-  app.post("/api/auth/logout", originGuard, (_req, res) => {
+  /** Logout ends every session for this account (the session version is bumped), not only this browser. */
+  app.post("/api/auth/logout", originGuard, async (req, res) => {
+    const user = await sessionUser(req);
+    if (user) await store.bumpSession(user.id);
     res.clearCookie(COOKIE, cookieOptions);
     res.status(204).end();
   });
 
   /** Loads the signed-in user onto the request, or answers 401. */
   const requireUser = async (req: Request, res: Response, next: NextFunction) => {
-    const token = req.cookies?.[COOKIE] as string | undefined;
-    if (token) {
-      try {
-        const { sub } = jwt.verify(token, cfg.jwtSecret, { issuer: "hirely" }) as { sub: string };
-        const user = await store.get(sub);
-        if (user) { (req as Request & { user: unknown }).user = publicUser(user); next(); return; }
-      } catch { /* expired or tampered */ }
-    }
+    const user = await sessionUser(req);
+    if (user) { (req as Request & { user: unknown }).user = publicUser(user); next(); return; }
     res.status(401).json({ error: "unauthenticated" });
   };
 

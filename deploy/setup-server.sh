@@ -29,7 +29,11 @@ systemctl restart postgresql
 echo "== App user and folders"
 id hirely >/dev/null 2>&1 || useradd --system --home /srv/hirely --shell /usr/sbin/nologin hirely
 mkdir -p /srv/hirely/api /srv/hirely/web/dist /var/backups/hirely
-chown -R hirely:hirely /srv/hirely /var/backups/hirely
+chown -R hirely:hirely /srv/hirely
+# Backups hold every customer's data: only the hirely user (who runs the nightly backup) may read them.
+chown hirely:hirely /var/backups/hirely
+chmod 700 /var/backups/hirely
+find /var/backups/hirely -type f -exec chmod 600 {} +
 
 echo "== Database and .env"
 if [ ! -f /srv/hirely/api/.env ]; then
@@ -61,8 +65,9 @@ SMTP_USER=
 SMTP_PASS=
 MAIL_FROM="Hirely <alerts@$DOMAIN>"
 
-# ---- Payments (Razorpay). Until RAZORPAY_KEY_ID is set, ALLOW_MOCK_PAYMENTS=true gives a no-money test mode. ----
-ALLOW_MOCK_PAYMENTS=true
+# ---- Payments (Razorpay). Keep ALLOW_MOCK_PAYMENTS=false on the live site. When it is true, only the
+# ADMIN_EMAILS accounts can buy a plan without paying (for testing). Everyone else gets billing off. ----
+ALLOW_MOCK_PAYMENTS=false
 RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=
 RAZORPAY_WEBHOOK_SECRET=

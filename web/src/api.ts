@@ -17,7 +17,7 @@ export type Profile = {
   remoteOk: boolean; experienceYears: number; resumeFilename: string | null; resumeUploadedAt: string | null; hasResume: boolean; alertsPaused: boolean; gotJobAt: string | null; onboardedAt: string | null;
 };
 export type Subscription = { plan: Plan["id"]; planName: string; status: string; provider: string; autoRenews: boolean; cancelAtPeriodEnd: boolean; periodStart: string | null; periodEnd: string | null };
-export type Account = { profile: Profile; subscription: Subscription | null; matches: { total: number; today: number; best: number | null } };
+export type Account = { profile: Profile; testPayments?: boolean; subscription: Subscription | null; matches: { total: number; today: number; best: number | null } };
 export type Match = {
   id: string; score: number; reasons: string[]; why: string | null; status: "new" | "applied" | "dismissed"; feedback: "good" | "bad" | null; createdAt: string;
   title: string; company: string; location: string; remote: boolean; url: string; salary: string | null; postedAt: string | null; active: boolean; tailored: boolean;
@@ -47,6 +47,15 @@ const MESSAGES: Record<string, string> = {
   tailor_failed: "We couldn't write that resume just now. Please try again.",
   cancel_failed: "We couldn't reach the payment service to stop your renewal. Please try again in a minute.",
   origin_not_allowed: "This page is not allowed to do that.",
+  pdf_too_long: "That PDF has more than 40 pages. Please upload a shorter resume.",
+  docx_too_large: "That Word file is too large to read. Save a simpler copy and try again.",
+  docx_too_complex: "That Word file has too many parts for us to read safely. Save it again as PDF and retry.",
+  extract_timeout: "Reading that file took too long. Try a smaller file, or save it again as PDF.",
+  upload_limit: "You have reached today's resume uploads (5 a day). Please try again tomorrow.",
+  too_many_attempts: "Too many wrong codes for this email. Please wait 10 minutes and request a new code.",
+  email_codes_full: "We can't send sign-in codes right now. Please try again later.",
+  terms_required: "Please agree to the Terms and Privacy Policy to continue.",
+  google_account_conflict: "This email is already linked to a different Google account.",
 };
 
 export class ApiError extends Error {

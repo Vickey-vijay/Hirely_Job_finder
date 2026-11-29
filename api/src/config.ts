@@ -12,6 +12,8 @@ export type Config = {
   production: boolean;
   smtp?: { host: string; port: number; user: string; pass: string; from: string };
   adminEmails: string[];
+  /** Email sign-in codes that may be sent per day, across all addresses (EMAIL_CODES_PER_DAY, default 500). */
+  emailCodesPerDay: number;
   billingMode: BillingMode;
   razorpay?: { keyId: string; keySecret: string; webhookSecret: string; planIds: Partial<Record<PlanId, string>> };
   whatsapp?: { token: string; phoneId: string; appSecret: string; verifyToken: string; template: string; templateLang: string; apiVersion: string };
@@ -21,6 +23,15 @@ export type Config = {
   ingestEnabled: boolean;
   business: { name: string; contactEmail: string; supportUpi: string; grievanceName: string; address: string };
 };
+
+/**
+ * Mock payments in production are for the owner only: they work for ADMIN_EMAILS and nobody else.
+ * Outside production, mock payments work for everyone (local development and demos).
+ */
+export function mockPaymentsFor(cfg: Pick<Config, "billingMode" | "production" | "adminEmails">, email: string): boolean {
+  if (cfg.billingMode !== "mock") return false;
+  return !cfg.production || cfg.adminEmails.includes(email.trim().toLowerCase());
+}
 
 /** Reads and validates environment. Throws with a clear message so misconfiguration fails fast. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -89,6 +100,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!/^[A-Za-z0-9_-]{16,256}$/.test(telegram.webhookSecret)) problems.push("TELEGRAM_WEBHOOK_SECRET is required when TELEGRAM_BOT_TOKEN is set (16+ letters, digits, _ or -)");
   }
 
+  const emailCodesPerDay = v("EMAIL_CODES_PER_DAY") ? Number(v("EMAIL_CODES_PER_DAY")) : 500;
+  if (!Number.isInteger(emailCodesPerDay) || emailCodesPerDay < 1) problems.push("EMAIL_CODES_PER_DAY must be a whole number of 1 or more (default 500)");
+
   const allowedOrigins = (v("ALLOWED_ORIGINS") || "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean);
   if (problems.length) throw new Error("Config error:\n - " + problems.join("\n - "));
 
@@ -98,6 +112,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(v("PORT") || 4000),
     production, smtp,
     adminEmails: v("ADMIN_EMAILS").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean),
+    emailCodesPerDay,
     billingMode, razorpay, whatsapp, telegram,
     llm: v("ANTHROPIC_API_KEY") ? { apiKey: v("ANTHROPIC_API_KEY"), model: v("LLM_MODEL") || "claude-haiku-5-5" } : undefined,
     adzuna: v("ADZUNA_APP_ID") && v("ADZUNA_APP_KEY") ? { appId: v("ADZUNA_APP_ID"), appKey: v("ADZUNA_APP_KEY") } : undefined,

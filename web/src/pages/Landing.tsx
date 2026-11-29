@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../auth";
 import { useAccount } from "../account";
 import { rupees } from "../api";
 import Transition, { rise, stagger } from "../components/Transition";
 import { ThemeToggle } from "../components/Nav";
-import JobStory from "../components/JobStory";
 import { Brand, Counter, Footer, PlanCards, Reveal, ScoreRing } from "../components/ui";
 
 const TICKER = ["Software", "Sales", "Accounting", "Nursing", "Teaching", "Marketing", "HR", "Customer support", "Data", "Design", "Operations", "Civil", "Mechanical", "Pharma", "Logistics", "Content", "Finance", "Retail", "Hospitality", "Legal"];
@@ -43,8 +42,6 @@ export default function Landing() {
   const { user } = useAuth();
   const { config } = useAccount();
   const nav = useNavigate();
-  const { scrollYProgress } = useScroll();
-  const phoneY = useTransform(scrollYProgress, [0, 0.4], [0, -50]);
   const start = user ? "/dashboard" : "/login";
   const from = config ? rupees(config.plans[0].pricePaise) : "₹99";
   const stats = config?.stats;
@@ -81,9 +78,6 @@ export default function Landing() {
               <span className="row-gap" style={{ gap: 6 }}><span className="tick" /> Official WhatsApp Business</span>
               <span className="row-gap" style={{ gap: 6 }}><span className="tick" /> Stop renewal in two taps</span>
             </motion.div>
-          </motion.div>
-          <motion.div style={{ y: phoneY }} initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.7, duration: 0.7 }}>
-            <JobStory />
           </motion.div>
         </section>
 

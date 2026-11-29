@@ -1,6 +1,7 @@
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import multer from "multer";
-import type { Config } from "./config.js";
+import rateLimit from "express-rate-limit";
+import { mockPaymentsFor, type Config } from "./config.js";
 import type { Db } from "./db.js";
 import type { Billing, SubRow } from "./billing.js";
 import type { Llm } from "./llm.js";
@@ -12,6 +13,11 @@ import { extractResumeText, guessFromResume, MAX_RESUME_BYTES } from "./resume.j
 import { SOURCE_KINDS } from "./sources.js";
 import { CITIES, DOMAINS } from "./taxonomy.js";
 import type { User } from "./store.js";
+
+/** Resume uploads per person per 24 hours. Every attempt counts, including files that fail to read. */
+const RESUME_UPLOADS_PER_DAY = 5;
+/** Resume errors the person can act on. Anything else reads as an unreadable file. */
+const RESUME_ERRORS = ["unsupported_file", "empty_resume", "pdf_too_long", "docx_too_large", "docx_too_complex"];
 
 export type ProductDeps = { cfg: Config; db: Db; billing: Billing; notifier: Notifier; pipeline: Pipeline; llm: Llm | null; emailLogin: boolean };
 type Authed = Request & { user: User & { isAdmin: boolean } };
@@ -41,6 +47,9 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_RESUME_BYTES, files: 1 } });
   const requireAdmin: RequestHandler = (req, res, next) => { if (U(req).isAdmin) next(); else res.status(403).json({ error: "forbidden" }); };
   const write = [g.originGuard, g.requireUser];
+  const profileLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const previewLimiter = rateLimit({ windowMs: 60_000, limit: 6, standardHeaders: true, legacyHeaders: false });
+  const exportLimiter = rateLimit({ windowMs: 3_600_000, limit: 5, standardHeaders: true, legacyHeaders: false });
 
   const PROFILE_COLS = `phone, whatsapp_opt_in as "whatsappOptIn", email_instant as "emailInstant", email_digest as "emailDigest", max_alerts_per_day as "maxAlertsPerDay",
     telegram_chat_id is not null as "telegramConnected", telegram_alerts as "telegramAlerts", headline, domain, roles, skills, locations, remote_ok as "remoteOk",
@@ -58,7 +67,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     }
     res.json({
       plans: PLAN_ORDER.map((id) => PLANS[id]),
-      billingMode: cfg.billingMode,
+      // Production mock payments are for the owner only, so the public answer is "off" for everyone else.
+      billingMode: cfg.production && cfg.billingMode === "mock" ? "off" : cfg.billingMode,
       googleClientId: cfg.googleClientId,
       emailLogin: deps.emailLogin,
       whatsapp: notifier.whatsappEnabled,
@@ -79,10 +89,10 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       billing.live(u.id),
       one<{ total: string; today: string; best: number | null }>("select count(*)::text as total, count(*) filter (where created_at > now() - interval '24 hours')::text as today, max(score) as best from matches where user_id = $1 and status = 'new'", [u.id]),
     ]);
-    res.json({ user: u, profile, subscription: subView(sub) ?? null, matches: { total: Number(counts?.total ?? 0), today: Number(counts?.today ?? 0), best: counts?.best ?? null } });
+    res.json({ user: u, profile, testPayments: mockPaymentsFor(cfg, u.email), subscription: subView(sub) ?? null, matches: { total: Number(counts?.total ?? 0), today: Number(counts?.today ?? 0), best: counts?.best ?? null } });
   });
 
-  app.put("/api/profile", ...write, async (req, res) => {
+  app.put("/api/profile", ...write, profileLimiter, async (req, res) => {
     const u = U(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const roles = strList(b.roles, 5), skills = strList(b.skills, 40), locations = strList(b.locations, 8);
@@ -110,9 +120,19 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const u = U(req);
     const f = (req as Request & { file?: Express.Multer.File }).file;
     if (!f) { res.status(400).json({ error: "no_file" }); return; }
+    await db.query("delete from resume_uploads where user_id = $1::uuid and created_at < now() - interval '2 days'", [u.id]);
+    const slot = await db.query(
+      "insert into resume_uploads (user_id) select $1::uuid where (select count(*) from resume_uploads where user_id = $1::uuid and created_at > now() - interval '24 hours') < $2 returning id",
+      [u.id, RESUME_UPLOADS_PER_DAY]);
+    if (!slot.length) { res.status(429).json({ error: "upload_limit", limit: RESUME_UPLOADS_PER_DAY }); return; }
     let text: string;
     try { text = await extractResumeText(f.buffer, f.originalname); }
-    catch (e) { res.status(400).json({ error: ["unsupported_file", "empty_resume"].includes((e as Error).message) ? (e as Error).message : "unreadable_file" }); return; }
+    catch (e) {
+      const msg = (e as Error).message;
+      if (msg === "extract_timeout") { res.status(503).json({ error: "extract_timeout" }); return; }
+      res.status(400).json({ error: RESUME_ERRORS.includes(msg) ? msg : "unreadable_file" });
+      return;
+    }
     await ensureProfile(u.id);
     await db.query("update profiles set resume_text = $2, resume_filename = $3, resume_uploaded_at = now(), updated_at = now() where user_id = $1", [u.id, text, f.originalname.slice(0, 120)]);
     const guess = (llm && (await llm.readResume(text))) || guessFromResume(text);
@@ -166,6 +186,24 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     res.json({ profile: await one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [U(req).id]) });
   });
 
+  /** Everything we hold about the signed-in person, as one JSON file (data portability). */
+  app.get("/api/account/export", g.requireUser, exportLimiter, async (req, res) => {
+    const u = U(req);
+    const [account, profile, matches, payments, notifications, tailored] = await Promise.all([
+      one(`select email, name, picture, created_at as "createdAt", terms_version as "termsVersion", terms_accepted_at as "termsAcceptedAt" from users where id = $1`, [u.id]),
+      one("select * from profiles where user_id = $1", [u.id]),
+      db.query(`select m.score, m.reasons, m.why, m.status, m.feedback, m.created_at as "createdAt", j.title, j.company, j.location, j.url
+        from matches m join jobs j on j.id = m.job_id where m.user_id = $1 order by m.created_at desc`, [u.id]),
+      db.query(`select provider_payment_id as "paymentId", amount_paise as "amountPaise", status, created_at as "createdAt" from payments where user_id = $1 order by created_at desc`, [u.id]),
+      db.query(`select channel, kind, status, error, job_count as "jobCount", created_at as "createdAt" from notifications where user_id = $1 order by created_at desc`, [u.id]),
+      db.query(`select j.title, j.company, t.content, t.created_at as "createdAt", t.delivered_at as "deliveredAt"
+        from tailored_resumes t join matches m on m.id = t.match_id join jobs j on j.id = m.job_id where t.user_id = $1 order by t.created_at desc`, [u.id]),
+    ]);
+    if (profile) delete (profile as Record<string, unknown>).user_id;
+    res.setHeader("Content-Disposition", "attachment; filename=\"hirely-my-data.json\"");
+    res.json({ exportedAt: new Date().toISOString(), account, profile: profile ?? null, matches, payments, notifications, tailoredResumes: tailored });
+  });
+
   /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
   app.delete("/api/account", ...write, async (req, res) => {
     const u = U(req);
@@ -189,7 +227,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   });
 
   /** Before paying: how many current jobs fit this profile, with a few examples. Nothing is saved. */
-  app.get("/api/matches/preview", g.requireUser, async (req, res) => {
+  app.get("/api/matches/preview", g.requireUser, previewLimiter, async (req, res) => {
     const p = await one<{ roles: string[]; skills: string[]; locations: string[]; remote_ok: boolean; experience_years: number }>(
       "select roles, skills, locations, remote_ok, experience_years::float8 as experience_years from profiles where user_id = $1 and onboarded_at is not null", [U(req).id]);
     if (!p) { res.json({ count: 0, strong: 0, examples: [] }); return; }
@@ -252,8 +290,9 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.get("/api/billing", g.requireUser, async (req, res) => {
     const u = U(req);
     const [sub, history, payments] = await Promise.all([billing.live(u.id), billing.history(u.id), billing.payments(u.id)]);
+    const mode = mockPaymentsFor(cfg, u.email) ? "mock" : cfg.production && cfg.billingMode === "mock" ? "off" : cfg.billingMode;
     res.json({
-      mode: cfg.billingMode, subscription: subView(sub) ?? null,
+      mode, subscription: subView(sub) ?? null,
       history: history.map((h) => subView(h)),
       payments: payments.map((p) => ({ id: p.provider_payment_id, amountPaise: p.amount_paise, status: p.status, at: p.created_at })),
     });
@@ -281,6 +320,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       res.json({ subscription: subView(sub) });
     } catch (e) {
       const msg = (e as Error).message;
+      if (msg === "billing_off") { res.status(409).json({ error: msg }); return; }
       res.status(msg === "not_found" ? 404 : 400).json({ error: ["bad_signature", "bad_request", "not_found"].includes(msg) ? msg : "confirm_failed" });
     }
   });

@@ -16,7 +16,6 @@ import Tailored from "./pages/Tailored";
 import Settings from "./pages/Settings";
 import Admin from "./pages/Admin";
 import { Contact, Privacy, Refunds, Terms } from "./pages/Legal";
-import JobStory from "./components/JobStory";
 
 /** Signed-in pages. People who have not told us what they want yet are sent to the set-up steps first. */
 function Private({ children, setup = false }: { children: JSX.Element; setup?: boolean }) {
@@ -35,22 +34,14 @@ export default function App() {
   const done = useCallback(() => setBooting(false), []);
   const location = useLocation();
   const { user } = useAuth();
-  const { config } = useAccount();
+  const { config, account } = useAccount();
   const showNav = !!user && APP_PATHS.some((p) => location.pathname === p);
 
-  // /story is the recording page: the story alone, centred, no splash or navigation.
-  if (location.pathname === "/story") {
-    return (
-      <main className="story-stage">
-        <JobStory bare />
-      </main>
-    );
-  }
 
   return (
     <>
       <Aurora />
-      {config?.billingMode === "mock" && <div className="testbar">Test mode: payments are simulated and no money is charged.</div>}
+      {(config?.billingMode === "mock" || account?.testPayments) && <div className="testbar">Test mode: payments are simulated and no money is charged.</div>}
       <AnimatePresence>{booting && <Splash key="splash" onDone={done} />}</AnimatePresence>
       {!booting && (
         <>

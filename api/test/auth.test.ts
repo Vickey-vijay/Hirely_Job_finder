@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { migrate, type Db } from "../src/db.js";
 import { createStore } from "../src/store.js";
+import { withTerms } from "./helpers.js";
 
 const env = {
   GOOGLE_CLIENT_ID: "123.apps.googleusercontent.com",
@@ -39,7 +40,7 @@ async function start() {
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(url, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", ...headers }, body: JSON.stringify(body) });
+  fetch(url, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", ...headers }, body: JSON.stringify(withTerms(url, body)) });
 
 const cookieOf = (r: Response) => r.headers.get("set-cookie")!.split(";")[0];
 
@@ -142,7 +143,7 @@ test("email code: locked after 5 wrong attempts, even with the right code", asyn
   const wrong = code === "000000" ? "111111" : "000000";
   for (let i = 0; i < 5; i++) await post(`${s.base}/api/auth/email/verify`, { email: "lock@example.com", code: wrong });
   const r = await post(`${s.base}/api/auth/email/verify`, { email: "lock@example.com", code });
-  assert.equal(r.status, 401);
+  assert.equal(r.status, 429); // the per-email limit (5 attempts) has been reached
   await s.close();
 });
 

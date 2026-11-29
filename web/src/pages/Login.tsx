@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { useAccount } from "../account";
 import { Brand } from "../components/ui";
 import Transition, { rise, stagger } from "../components/Transition";
+import { TERMS_VERSION } from "../terms";
 
 const COOLDOWN = 30; // seconds before "send again" unlocks
 
@@ -21,6 +22,7 @@ export default function Login() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [agreed, setAgreed] = useState(false); // Terms and Privacy Policy, recorded at sign-in
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -39,6 +41,7 @@ export default function Login() {
 
   const onGoogle = (credential?: string) =>
     run(async () => {
+      if (!agreed) throw new Error("Please tick the box to agree to the Terms and Privacy Policy first.");
       if (!credential) throw new Error("Google didn't return a sign-in. Please try again.");
       await signInWithGoogle(credential);
       nav("/dashboard");
@@ -75,8 +78,13 @@ export default function Login() {
               <motion.div key="choose" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.25 }}>
                 <p className="muted">Pick whichever is easiest. No passwords to remember.</p>
 
+                <label className="check" style={{ marginTop: 16, textAlign: "left" }}>
+                  <input type="checkbox" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setError(""); }} />{" "}
+                  <span>I agree to the <Link to="/terms" className="link">Terms</Link> and <Link to="/privacy" className="link">Privacy Policy</Link> (version {TERMS_VERSION}).</span>
+                </label>
+
                 {GOOGLE_CLIENT_ID && (
-                  <div style={{ marginTop: 20, display: "flex", justifyContent: "center", minHeight: 44, opacity: busy ? 0.5 : 1, pointerEvents: busy ? "none" : "auto" }}>
+                  <div style={{ marginTop: 20, display: "flex", justifyContent: "center", minHeight: 44, opacity: busy || !agreed ? 0.5 : 1, pointerEvents: busy || !agreed ? "none" : "auto" }}>
                     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
                       <GoogleLogin
                         onSuccess={(r) => onGoogle(r.credential)}
@@ -95,7 +103,7 @@ export default function Login() {
                   <label className="sr" htmlFor="email">Email address</label>
                   <input id="email" className="field" type="email" inputMode="email" autoComplete="email"
                     placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                  <button className="btn" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={busy || !email}>
+                  <button className="btn" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={busy || !email || !agreed}>
                     {busy ? "Sending…" : "Email me a code"}
                   </button>
                 </form>}

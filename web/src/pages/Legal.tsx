@@ -10,7 +10,7 @@ import { Brand, Footer } from "../components/ui";
  * (BUSINESS_NAME, CONTACT_EMAIL, BUSINESS_ADDRESS, GRIEVANCE_NAME), so they are edited in one place.
  * These are plain-language starting texts. Have a lawyer read them before you take money at scale.
  */
-const UPDATED = "14 November 2026";
+const UPDATED = "29 November 2026";
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   const { config } = useAccount();
@@ -85,7 +85,7 @@ export function Privacy() {
         <li><b>Telegram chat ID</b>: the chat number Telegram gives us when you connect our bot, used only to send the alerts you asked for. Disconnecting in Settings deletes it.</li>
         <li><b>Job preferences</b> (roles, skills, cities, years of experience) and <b>the text of your resume</b>: to match jobs to you and, on Pro, to write tailored resumes. We store the extracted text only, not the uploaded file.</li>
         <li><b>Activity</b> (matches sent, jobs you marked as applied or hidden, your feedback): to improve your matches.</li>
-        <li><b>Payment records</b> (plan, amount, date, payment ID): to give you access and keep accounts. Card, UPI and bank details are entered on Razorpay's pages and never reach our servers.</li>
+        <li><b>Payment records</b> (plan, amount, date, payment ID): to give you access and keep accounts, and to meet tax rules. Card, UPI and bank details are entered on Razorpay's pages and never reach our servers.</li>
       </ul>
       <p>We use your data only for these purposes, on the basis of the consent you give when you sign up and switch features on.</p>
       <h2>Who else handles your data</h2>
@@ -94,15 +94,16 @@ export function Privacy() {
         <li><b>Meta (WhatsApp Business Platform)</b>: delivery of WhatsApp alerts to your number.</li>
         <li><b>Telegram (Bot API)</b>: delivery of Telegram alerts and resume files to your chat.</li>
         <li><b>Our email delivery provider</b>: sign-in codes and email alerts.</li>
-        <li><b>Anthropic (Claude AI)</b>: when AI features are on, your job preferences and resume text are sent to it to score matches and write tailored resumes. It processes them to return the result to us.</li>
+        <li><b>Anthropic (Claude AI)</b>: only when AI features are switched on. The text of your resume is sent when you upload it (to read your roles and skills) and, on the Pro plan, when we write a tailored resume for a job. Your job preferences (headline, roles, skills, locations, experience) and the job posting are sent to get a second opinion on a match score. Anthropic returns the result to us.</li>
         <li><b>Our hosting provider</b>: the servers where the service runs. Some of these providers process data outside India.</li>
       </ul>
       <p>We do not sell your data, show ads, or share your details with employers. You apply to jobs yourself.</p>
       <h2>How long we keep it</h2>
-      <p>For as long as your account is open. When you delete your account, your profile, resume text, matches and history are erased from our database straight away and from backups within 30 days. Payment records are kept for as long as tax law requires.</p>
+      <p>For as long as your account is open. When you delete your account, your profile, resume text, matches and history are erased from our database straight away and from backups within 30 days. Payment records are kept for as long as tax law requires, but once you delete your account they keep only the plan, amount, date and payment ID. Your name and email are removed from them.</p>
       <h2>Your choices and rights</h2>
       <ul>
         <li>See and correct your data in Settings and your profile.</li>
+        <li>Download a copy of your data (a JSON file) from Settings.</li>
         <li>Delete your resume, or your whole account, in Settings.</li>
         <li>Withdraw consent for WhatsApp or email alerts at any time (Settings, or reply STOP).</li>
         <li>Nominate another person to exercise your rights, or raise a complaint with us (below). If we do not resolve it, you may complain to the Data Protection Board of India.</li>

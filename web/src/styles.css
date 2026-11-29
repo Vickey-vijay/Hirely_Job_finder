@@ -49,37 +49,6 @@
   --shadow-nav: 0 16px 36px -18px rgba(15, 39, 66, 0.5);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* job story scene (JobStory.tsx) */
-  --js-wall: #2c4a80;
-  --js-frame: #5b7bb8;
-  --js-sky: #13264d;
-  --js-moon: #fff3c4;
-  --js-glow: #ffd77a;
-  --js-sky-dusk: #7fa6e6;
-  --js-building: #dbe6fb;
-  --js-window: #ffe7a8;
-  --js-door: #1d3a6e;
-  --js-lobby: #ffe9b8;
-  --js-sign-ink: #0f2742;
-  --js-ground: #5d7fbd;
-  --js-dash: #e9f1ff;
-  --js-wood: #c08e5f;
-  --js-wood-dark: #97683f;
-  --js-metal: #9fb0c8;
-  --js-phone: #0f2742;
-  --js-screen: #8fb8ff;
-  --js-paper: #ffffff;
-  --js-card: #ffffff;
-  --js-shirt: #1f5fd1;
-  --js-suit: #1e2f52;
-  --js-pants: #1d2b4f;
-  --js-skin: #f7c9a4;
-  --js-hair: #3d2a63;
-  --js-hair-alt: #6b4a2b;
-  --js-eye: #1d1630;
-  --js-pink: #ff8fa3;
-  --js-ink: #0f2742;
-  --js-ink-soft: #52657e;
 }
 
 :root[data-theme="dark"] {
@@ -128,36 +97,6 @@
   --shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.7);
   --shadow-nav: 0 16px 36px -18px rgba(0, 0, 0, 0.7);
 
-  --js-wall: #1b2f57;
-  --js-frame: #3b5a92;
-  --js-sky: #0a1734;
-  --js-moon: #ffe9a8;
-  --js-glow: #ffd77a;
-  --js-sky-dusk: #22417a;
-  --js-building: #33507f;
-  --js-window: #ffd77a;
-  --js-door: #12264a;
-  --js-lobby: #f4cf85;
-  --js-sign-ink: #0f2742;
-  --js-ground: #2a4a7c;
-  --js-dash: #6f8fc4;
-  --js-wood: #7d5a3c;
-  --js-wood-dark: #5b4029;
-  --js-metal: #6d7f9c;
-  --js-phone: #070f1f;
-  --js-screen: #5f8fe0;
-  --js-paper: #e6edf9;
-  --js-card: #132340;
-  --js-shirt: #1f5fd1;
-  --js-suit: #3d5a8f;
-  --js-pants: #4a6299;
-  --js-skin: #f3c09b;
-  --js-hair: #4a3478;
-  --js-hair-alt: #8a6a48;
-  --js-eye: #120d22;
-  --js-pink: #ff8fa3;
-  --js-ink: #e9f0fb;
-  --js-ink-soft: #a6b5cc;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -207,36 +146,6 @@
     --shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.7);
     --shadow-nav: 0 16px 36px -18px rgba(0, 0, 0, 0.7);
 
-    --js-wall: #1b2f57;
-    --js-frame: #3b5a92;
-    --js-sky: #0a1734;
-    --js-moon: #ffe9a8;
-    --js-glow: #ffd77a;
-    --js-sky-dusk: #22417a;
-    --js-building: #33507f;
-    --js-window: #ffd77a;
-    --js-door: #12264a;
-    --js-lobby: #f4cf85;
-    --js-sign-ink: #0f2742;
-    --js-ground: #2a4a7c;
-    --js-dash: #6f8fc4;
-    --js-wood: #7d5a3c;
-    --js-wood-dark: #5b4029;
-    --js-metal: #6d7f9c;
-    --js-phone: #070f1f;
-    --js-screen: #5f8fe0;
-    --js-paper: #e6edf9;
-    --js-card: #132340;
-    --js-shirt: #1f5fd1;
-    --js-suit: #3d5a8f;
-    --js-pants: #4a6299;
-    --js-skin: #f3c09b;
-    --js-hair: #4a3478;
-    --js-hair-alt: #8a6a48;
-    --js-eye: #120d22;
-    --js-pink: #ff8fa3;
-    --js-ink: #e9f0fb;
-    --js-ink-soft: #a6b5cc;
   }
 }
 
@@ -340,12 +249,12 @@ button.chip:hover { border-color: var(--blue); }
 .brand i::after { content: ""; width: 9px; height: 5px; border-left: 2.5px solid #fff; border-bottom: 2.5px solid #fff; transform: rotate(-45deg) translateY(-1px); }
 
 /* landing */
-.hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 36px; align-items: center; padding: 28px 0 40px; }
+.hero { max-width: 760px; margin: 0 auto; text-align: center; padding: 44px 0 40px; }
+.hero .row-gap { justify-content: center; }
 .hero h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; }
 .hero h1 em { font-style: normal; color: var(--blue); position: relative; white-space: nowrap; }
 .hero h1 em::after { content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 0.16em; background: var(--amber); opacity: 0.55; border-radius: 4px; z-index: -1; }
-.hero .lead { font-size: 18px; max-width: 520px; margin-top: 18px; }
-.hero .story { max-width: 520px; margin: 0 auto; }
+.hero .lead { font-size: 18px; max-width: 560px; margin: 18px auto 0; }
 .section { padding: 56px 0; }
 .section h2 { font-size: clamp(26px, 4vw, 38px); }
 .section .sub { max-width: 600px; margin: 10px auto 0; }
@@ -353,66 +262,7 @@ button.chip:hover { border-color: var(--blue); }
 .grid2 { display: grid; gap: 14px; grid-template-columns: repeat(2, 1fr); }
 .stepno { width: 34px; height: 34px; border-radius: 11px; background: var(--blue-tint); color: var(--blue-deep); display: grid; place-items: center; font-weight: 800; }
 
-/* job story (JobStory.tsx) */
-.story { width: 100%; }
-.story-frame { border-radius: 26px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: var(--js-wall); }
-.story-bare .story-frame { border: 0; box-shadow: none; border-radius: 20px; }
-.story-svg { display: block; width: 100%; height: auto; }
-.story-svg text { font-family: "Inter", system-ui, sans-serif; }
-.story-caps { display: grid; margin-top: 16px; text-align: center; }
-.story-cap { grid-area: 1 / 1; margin: 0; font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif; font-size: 18px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; }
-.story-caps-still { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 6px; text-align: center; font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif; font-size: 17px; font-weight: 700; color: var(--ink); }
-.story-stage { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
-.story-stage .story { width: min(92vw, 1000px); }
-.story-stage .story-cap { font-size: clamp(20px, 2.4vw, 34px); }
-.story-stage .story-caps-still { font-size: clamp(18px, 2vw, 28px); }
 
-.js-wall { fill: var(--js-wall); }
-.js-frame { fill: var(--js-frame); }
-.js-sky { fill: var(--js-sky); }
-.js-moon { fill: var(--js-moon); }
-.js-glow { fill: var(--js-glow); }
-.js-sky-dusk { fill: var(--js-sky-dusk); }
-.js-building { fill: var(--js-building); }
-.js-window { fill: var(--js-window); }
-.js-door { fill: var(--js-door); }
-.js-lobby { fill: var(--js-lobby); }
-.js-sign { fill: var(--amber); }
-.js-sign-text { fill: var(--js-sign-ink); }
-.js-ground { fill: var(--js-ground); }
-.js-dash { fill: var(--js-dash); }
-.js-wood { fill: var(--js-wood); }
-.js-wood-dark { fill: var(--js-wood-dark); }
-.js-metal { fill: var(--js-metal); }
-.js-phone { fill: var(--js-phone); }
-.js-screen { fill: var(--js-screen); }
-.js-paper { fill: var(--js-paper); }
-.js-card { fill: var(--js-card); stroke: var(--line); stroke-width: 1; }
-.js-shirt { fill: var(--js-shirt); }
-.js-suit { fill: var(--js-suit); }
-.js-skin { fill: var(--js-skin); }
-.js-hair { fill: var(--js-hair); }
-.js-hair-alt { fill: var(--js-hair-alt); }
-.js-eye { fill: var(--js-eye); }
-.js-blush { fill: var(--js-pink); opacity: 0.6; }
-.js-accent { fill: var(--amber); }
-.js-badge { fill: var(--green); }
-.js-badge-text { fill: #fff; font-weight: 800; font-size: 17px; text-anchor: middle; }
-.js-hired { fill: var(--green); }
-.js-hired-text { fill: #fff; }
-.js-ink { fill: var(--js-ink); }
-.js-ink-soft { fill: var(--js-ink-soft); }
-.js-c1 { fill: var(--blue); }
-.js-c2 { fill: var(--green); }
-.js-c3 { fill: var(--amber); }
-.js-c4 { fill: var(--js-pink); }
-.js-l-shirt { fill: none; stroke: var(--js-shirt); stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
-.js-l-suit { fill: none; stroke: var(--js-suit); stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
-.js-l-skin { fill: none; stroke: var(--js-skin); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
-.js-l-pants { fill: none; stroke: var(--js-pants); stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
-.js-l-metal { fill: none; stroke: var(--js-metal); stroke-width: 3.5; stroke-linecap: round; }
-.js-l-eye { fill: none; stroke: var(--js-eye); stroke-width: 2.6; stroke-linecap: round; }
-.js-l-mouth { fill: none; stroke: var(--js-eye); stroke-width: 2.2; stroke-linecap: round; }
 
 /* the one-line phone alerts were removed; this block is for the topbar and sections only */
 

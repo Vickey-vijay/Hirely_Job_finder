@@ -1,7 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import type { Config } from "./config.js";
+import type { BillingMode, Config } from "./config.js";
 import type { Db } from "./db.js";
 import { PLANS, planRank, type PlanId } from "./plans.js";
+import { mockPaymentsFor } from "./config.js";
 
 /**
  * Payments. Three modes (see config.billingMode):
@@ -37,6 +38,12 @@ export type Billing = ReturnType<typeof createBilling>;
 
 export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fetch) {
   const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params))[0];
+
+  /** The payment mode this person gets. In production, mock payments are for ADMIN_EMAILS only; everyone else gets "off". */
+  const modeFor = (email: string): BillingMode => {
+    if (mockPaymentsFor(cfg, email)) return "mock";
+    return cfg.billingMode === "mock" ? "off" : cfg.billingMode;
+  };
 
   async function rz<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     if (!cfg.razorpay) throw new Error("razorpay not configured");
@@ -92,19 +99,20 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
 
     /** Step 1 of buying: creates the Razorpay subscription/order and tells the browser what to open. */
     async startCheckout(user: { id: string; email: string; name: string }, plan: PlanId) {
-      if (cfg.billingMode === "off") throw new Error("billing_off");
+      const mode = modeFor(user.email);
+      if (mode === "off") throw new Error("billing_off");
       const cur = await live(user.id);
       if (cur && !cur.cancel_at_period_end && cur.provider === "razorpay_subscription" && planRank(plan) <= planRank(cur.plan)) throw new Error("already_subscribed");
       if (cur && planRank(plan) < planRank(cur.plan)) throw new Error("downgrade_at_period_end");
       const p = PLANS[plan];
       const notes = { user_id: user.id, plan };
 
-      if (cfg.billingMode === "subscription") {
+      if (mode === "subscription") {
         const s = await rz<{ id: string }>("POST", "/subscriptions", { plan_id: cfg.razorpay!.planIds[plan], total_count: 120, quantity: 1, customer_notify: 1, notes });
         await db.query("insert into subscriptions (user_id, plan, provider, provider_ref, status) values ($1,$2,'razorpay_subscription',$3,'created')", [user.id, plan, s.id]);
         return { mode: "subscription" as const, keyId: cfg.razorpay!.keyId, subscriptionId: s.id, amountPaise: p.pricePaise, planName: p.name };
       }
-      if (cfg.billingMode === "pass") {
+      if (mode === "pass") {
         const o = await rz<{ id: string }>("POST", "/orders", { amount: p.pricePaise, currency: "INR", receipt: `h_${Date.now()}`, notes });
         await db.query("insert into subscriptions (user_id, plan, provider, provider_ref, status) values ($1,$2,'razorpay_pass',$3,'created')", [user.id, plan, o.id]);
         return { mode: "pass" as const, keyId: cfg.razorpay!.keyId, orderId: o.id, amountPaise: p.pricePaise, planName: p.name };
@@ -116,7 +124,10 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
 
     /** Step 2: the browser returns what Razorpay Checkout gave it. We check Razorpay's signature before believing it. */
     async confirmCheckout(userId: string, body: { razorpay_payment_id?: string; razorpay_subscription_id?: string; razorpay_order_id?: string; razorpay_signature?: string; ref?: string }) {
-      if (cfg.billingMode === "mock") {
+      const owner = await one<{ email: string }>("select email from users where id = $1", [userId]);
+      const mode = modeFor(owner?.email ?? "");
+      if (cfg.billingMode === "mock" && mode !== "mock") throw new Error("billing_off"); // production mock is owner-only
+      if (mode === "mock") {
         const sub = await one<SubRow>("select * from subscriptions where provider_ref = $1 and user_id = $2 and provider = 'mock'", [body.ref ?? "", userId]);
         if (!sub) throw new Error("not_found");
         return activate(sub.provider_ref!, { id: `mockpay_${randomUUID()}`, amountPaise: PLANS[sub.plan].pricePaise });
@@ -163,27 +174,33 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
       const first = await one("insert into webhook_events (id, source) values ($1, 'razorpay') on conflict do nothing returning id", [id]);
       if (!first) return true;
 
-      const s = ev.payload?.subscription?.entity;
-      const p = ev.payload?.payment?.entity;
-      const pay = p ? { id: p.id, amountPaise: p.amount } : null;
-      switch (ev.event) {
-        case "subscription.activated":
-        case "subscription.charged":
-          if (s) await activate(s.id, pay, { start: fromUnix(s.current_start), end: fromUnix(s.current_end) });
-          break;
-        case "subscription.halted": // every retry of the renewal charge failed
-          if (s) await db.query("update subscriptions set status = 'halted', updated_at = now() where provider_ref = $1 and status = 'active'", [s.id]);
-          break;
-        case "subscription.cancelled":
-        case "subscription.completed":
-        case "subscription.expired":
-          // The mandate is gone (the customer may have revoked it in their UPI app). Paid time still counts.
-          if (s) await db.query("update subscriptions set cancel_at_period_end = true, cancel_reason = coalesce(cancel_reason, $2), status = case when status = 'active' and current_period_end > now() then 'active' when status = 'replaced' then 'replaced' else 'cancelled' end, updated_at = now() where provider_ref = $1", [s.id, ev.event]);
-          break;
-        case "payment.captured":
-        case "order.paid":
-          if (p?.order_id) await activate(p.order_id, pay);
-          break;
+      try {
+        const s = ev.payload?.subscription?.entity;
+        const p = ev.payload?.payment?.entity;
+        const pay = p ? { id: p.id, amountPaise: p.amount } : null;
+        switch (ev.event) {
+          case "subscription.activated":
+          case "subscription.charged":
+            if (s) await activate(s.id, pay, { start: fromUnix(s.current_start), end: fromUnix(s.current_end) });
+            break;
+          case "subscription.halted": // every retry of the renewal charge failed
+            if (s) await db.query("update subscriptions set status = 'halted', updated_at = now() where provider_ref = $1 and status = 'active'", [s.id]);
+            break;
+          case "subscription.cancelled":
+          case "subscription.completed":
+          case "subscription.expired":
+            // The mandate is gone (the customer may have revoked it in their UPI app). Paid time still counts.
+            if (s) await db.query("update subscriptions set cancel_at_period_end = true, cancel_reason = coalesce(cancel_reason, $2), status = case when status = 'active' and current_period_end > now() then 'active' when status = 'replaced' then 'replaced' else 'cancelled' end, updated_at = now() where provider_ref = $1", [s.id, ev.event]);
+            break;
+          case "payment.captured":
+          case "order.paid":
+            if (p?.order_id) await activate(p.order_id, pay);
+            break;
+        }
+      } catch (e) {
+        // Let Razorpay retry: forget that this event was seen, so the retry is not ignored as a replay.
+        await db.query("delete from webhook_events where id = $1", [id]);
+        throw e;
       }
       return true;
     },

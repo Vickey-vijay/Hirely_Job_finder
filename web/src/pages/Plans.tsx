@@ -73,9 +73,9 @@ export default function Plans() {
           cta={(p) => (sub ? (sub.plan === p.id ? `Renew ${p.name}` : `Upgrade to ${p.name}`) : `Choose ${p.name}`)} />}
 
         <div className="stack" style={{ marginTop: 18, maxWidth: 760 }}>
-          <BillingRules mode={config?.billingMode} />
+          <BillingRules mode={account?.testPayments ? "mock" : config?.billingMode} />
           <label className="check"><input type="checkbox" checked={agree} onChange={(e) => { setAgree(e.target.checked); setError(""); }} /> <span>I have read the billing rules above and agree to the <a className="link" href="/terms" target="_blank">Terms</a> and <a className="link" href="/refunds" target="_blank">Refund &amp; cancellation policy</a>.</span></label>
-          {config?.billingMode === "off" && <p className="note">Payments are not switched on yet. You can finish your profile now and come back to choose a plan soon.</p>}
+          {!account?.testPayments && config?.billingMode === "off" && <p className="note">Payments are not switched on yet. You can finish your profile now and come back to choose a plan soon.</p>}
           <div role="alert" aria-live="polite" className="error">{error}</div>
         </div>
       </main>

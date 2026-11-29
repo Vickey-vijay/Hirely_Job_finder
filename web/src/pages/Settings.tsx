@@ -149,8 +149,8 @@ export default function Settings() {
 
           <section className="card flat">
             <h3>Your data</h3>
-            <p className="muted" style={{ margin: "6px 0 12px" }}>Deleting your account removes your profile, resume text, matches and history from our systems. Payment records that the law requires us to keep stay with our payment provider.</p>
-            <div className="row-gap"><button className="btn danger sm" onClick={() => setDialog("delete")}>Delete my account</button><Link to="/privacy" className="link small">Privacy policy</Link><Link to="/contact" className="link small">Contact us</Link></div>
+            <p className="muted" style={{ margin: "6px 0 12px" }}>Deleting your account removes your name, email, profile, resume text, matches and history from our systems. We keep payment records (amount, date and payment ID only, with no name or contact details) because tax law requires it.</p>
+            <div className="row-gap"><a className="btn soft sm" href="/api/account/export" download>Download my data</a><button className="btn danger sm" onClick={() => setDialog("delete")}>Delete my account</button><Link to="/privacy" className="link small">Privacy policy</Link><Link to="/contact" className="link small">Contact us</Link></div>
           </section>
         </div>
 

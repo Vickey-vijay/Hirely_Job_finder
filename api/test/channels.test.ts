@@ -13,6 +13,7 @@ import { ALERTS_PER_DAY_DEFAULT, clampAlertsPerDay, DIGEST_TIME_IST_MIN, PLAN_OR
 import { createPipeline } from "../src/pipeline.js";
 import { buildResumeDocx, parseResume, resumeBody } from "../src/resume-docx.js";
 import { createStore } from "../src/store.js";
+import { withTerms } from "./helpers.js";
 
 const base = {
   JWT_SECRET: "x".repeat(40), DATABASE_URL: "postgres://u:p@localhost/db", ALLOWED_ORIGINS: "http://localhost:5173",
@@ -99,7 +100,7 @@ async function start(extraEnv: Record<string, string> = {}, net = fakeNet()) {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   let cookie = "";
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
-    const res = await fetch(url + path, { method, headers: { "Content-Type": "application/json", Cookie: cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(url + path, { method, headers: { "Content-Type": "application/json", Cookie: cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(withTerms(path, body)) });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0];
     const text = await res.text();

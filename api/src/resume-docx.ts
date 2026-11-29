@@ -6,7 +6,7 @@ import { BorderStyle, Document, Packer, Paragraph, TextRun } from "docx";
  */
 
 export const RESUME_SECTIONS = ["SUMMARY", "SKILLS", "EXPERIENCE", "PROJECTS", "EDUCATION", "CERTIFICATIONS"] as const;
-const HEADING_RE = new RegExp(`^(${RESUME_SECTIONS.join("|")}|GAPS TO CHECK)\s*:?\s*$`, "i");
+const HEADING_RE = new RegExp(`^(${RESUME_SECTIONS.join("|")}|GAPS TO CHECK)\\s*:?\\s*$`, "i");
 /** Sections whose entries are "Role, Company, dates" style lines: those lines are shown in bold. */
 const BOLD_LINES = new Set<string>(["EXPERIENCE", "PROJECTS", "EDUCATION", "CERTIFICATIONS"]);
 
