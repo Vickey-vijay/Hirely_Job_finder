@@ -12,6 +12,8 @@ export type Config = {
   production: boolean;
   smtp?: { host: string; port: number; user: string; pass: string; from: string };
   adminEmails: string[];
+  /** Manual testers (TESTER_EMAILS): may make no-money test purchases while mock payments are on. No admin rights. */
+  testerEmails: string[];
   /** Where billing, refund and bug emails go. SUPPORT_EMAIL, else the first ADMIN_EMAILS entry. */
   supportEmail: string;
   /** Email sign-in codes that may be sent per day, across all addresses (EMAIL_CODES_PER_DAY, default 500). */
@@ -26,12 +28,14 @@ export type Config = {
 };
 
 /**
- * Mock payments in production are for the owner only: they work for ADMIN_EMAILS and nobody else.
+ * Mock payments in production work only for people the owner lists: ADMIN_EMAILS and TESTER_EMAILS.
+ * (Testers were allowed by the owner on 29 Nov 2026. Empty TESTER_EMAILS before taking real payments.)
  * Outside production, mock payments work for everyone (local development and demos).
  */
-export function mockPaymentsFor(cfg: Pick<Config, "billingMode" | "production" | "adminEmails">, email: string): boolean {
+export function mockPaymentsFor(cfg: Pick<Config, "billingMode" | "production" | "adminEmails" | "testerEmails">, email: string): boolean {
   if (cfg.billingMode !== "mock") return false;
-  return !cfg.production || cfg.adminEmails.includes(email.trim().toLowerCase());
+  const who = email.trim().toLowerCase();
+  return !cfg.production || cfg.adminEmails.includes(who) || cfg.testerEmails.includes(who);
 }
 
 /** Reads and validates environment. Throws with a clear message so misconfiguration fails fast. */
@@ -98,13 +102,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const allowedOrigins = (v("ALLOWED_ORIGINS") || "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean);
   if (problems.length) throw new Error("Config error:\n - " + problems.join("\n - "));
 
-  const adminEmails = v("ADMIN_EMAILS").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const emailList = (k: string) => v(k).toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const adminEmails = emailList("ADMIN_EMAILS");
+  const testerEmails = emailList("TESTER_EMAILS");
   return {
     googleClientId, jwtSecret, databaseUrl, allowedOrigins,
     appUrl: (v("APP_URL") || allowedOrigins[0]).replace(/\/$/, ""),
     port: Number(v("PORT") || 4000),
     production, smtp,
     adminEmails,
+    testerEmails,
     supportEmail: (v("SUPPORT_EMAIL") || adminEmails[0] || "").toLowerCase(),
     emailCodesPerDay,
     billingMode, razorpay, telegram,

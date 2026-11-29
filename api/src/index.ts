@@ -23,7 +23,7 @@ try {
 if (cfg.production && cfg.billingMode === "mock") {
   console.warn("\n************************************************************");
   console.warn("WARNING: MOCK PAYMENTS ARE ON IN PRODUCTION (ALLOW_MOCK_PAYMENTS=true).");
-  console.warn("Only the emails in ADMIN_EMAILS can buy a plan without paying. Everyone else gets billing off.");
+  console.warn(`Only ADMIN_EMAILS and TESTER_EMAILS (${cfg.testerEmails.length} testers) can buy a plan without paying. Everyone else gets billing off.`);
   console.warn("Set ALLOW_MOCK_PAYMENTS=false and configure Razorpay before taking real customers.");
   console.warn("************************************************************\n");
 }

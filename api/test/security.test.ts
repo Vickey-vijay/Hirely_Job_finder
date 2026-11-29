@@ -161,6 +161,33 @@ test("production mock payments: only ADMIN_EMAILS can buy; everyone else gets bi
   }
 });
 
+test("production testers: can buy in mock mode, get no admin rights, and unlisted people still cannot buy", async () => {
+  const t = await start({ NODE_ENV: "production", ALLOW_MOCK_PAYMENTS: "true", ADMIN_EMAILS: "boss@example.com", TESTER_EMAILS: " Asha@Example.com " });
+  const unlisted = await start({ NODE_ENV: "production", ALLOW_MOCK_PAYMENTS: "true", ADMIN_EMAILS: "boss@example.com", TESTER_EMAILS: "someone-else@example.com" });
+  const real = await start({ NODE_ENV: "production", ALLOW_MOCK_PAYMENTS: "false", TESTER_EMAILS: "asha@example.com" });
+  try {
+    const tester = t.browser();
+    assert.equal((await tester.signInGoogle("asha-credential-0000000000")).status, 200);
+    assert.equal((await tester.send("GET", "/api/account")).body.testPayments, true);
+    const co = await tester.send("POST", "/api/billing/checkout", { plan: "basic" });
+    assert.equal(co.body.mode, "mock");
+    assert.equal((await tester.send("POST", "/api/billing/confirm", { ref: co.body.ref })).status, 200);
+    assert.equal((await tester.send("GET", "/api/admin/overview")).status, 403, "a tester is not an admin");
+    assert.equal((await tester.send("GET", "/api/admin/users")).status, 403);
+
+    for (const server of [unlisted, real]) {
+      const other = server.browser();
+      assert.equal((await other.signInGoogle("asha-credential-0000000000")).status, 200);
+      assert.equal((await other.send("GET", "/api/account")).body.testPayments, false);
+      assert.equal((await other.send("POST", "/api/billing/checkout", { plan: "basic" })).status, 409);
+    }
+  } finally {
+    await t.close();
+    await unlisted.close();
+    await real.close();
+  }
+});
+
 // ---------- 3. resume upload abuse ----------
 test("docx: zip central directory limits (entries and total uncompressed size)", async () => {
   const real = await buildResumeDocx(RESUME_TEXT);

@@ -41,7 +41,7 @@ export type Billing = ReturnType<typeof createBilling>;
 export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fetch) {
   const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params))[0];
 
-  /** The payment mode this person gets. In production, mock payments are for ADMIN_EMAILS only; everyone else gets "off". */
+  /** The payment mode this person gets. In production, mock payments are for ADMIN_EMAILS and TESTER_EMAILS only; everyone else gets "off". */
   const modeFor = (email: string): BillingMode => {
     if (mockPaymentsFor(cfg, email)) return "mock";
     return cfg.billingMode === "mock" ? "off" : cfg.billingMode;
