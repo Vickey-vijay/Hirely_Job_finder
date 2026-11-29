@@ -29,7 +29,6 @@ export default function AiResume() {
   const [tailored, setTailored] = useState<{ content: string; unverified: string[]; createdAt?: string; title?: string; company?: string } | null>(null);
   const [tailorBusy, setTailorBusy] = useState(false);
   const [tailorErr, setTailorErr] = useState("");
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api.resumeCheck().then((r) => { setCheck(r.check); }).catch(() => setCheck(null));
@@ -82,11 +81,6 @@ export default function AiResume() {
     } catch (e) { setTailorErr(errorText(e)); } finally { setTailorBusy(false); }
   };
 
-  const copy = async () => {
-    if (!tailored) return;
-    try { await navigator.clipboard.writeText(tailored.content); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
-    catch { setTailorErr("Copy did not work here. Select the text and copy it, or download the Word file."); }
-  };
 
   const remaining = credits?.remaining ?? 0;
 
@@ -225,7 +219,6 @@ export default function AiResume() {
               <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: "var(--window)", borderRadius: 20, padding: 18, margin: 0, fontSize: 14, lineHeight: 1.55, maxHeight: 420, overflow: "auto", fontWeight: 600 }}>{tailored.content}</pre>
               <div className="hx-row" style={{ justifyContent: "flex-start" }}>
                 <a className="hx-press hx-pill quiet small" href={api.tailorWordUrl(matchId)} download>Download Word file</a>
-                <button type="button" className="hx-press hx-pill quiet small" onClick={copy}>{copied ? "Copied" : "Copy text"}</button>
               </div>
             </div>
           )}

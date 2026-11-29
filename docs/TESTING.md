@@ -5,7 +5,8 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 ## Before you start
 
 - Open the test website address you were sent. Use Chrome, Edge or Safari, on a computer and on a phone.
-- Use an email address you can read. Sign-in is by a 6-digit code sent to that email, or by Google if it is offered.
+- Sign in with **Google**, using the address the owner added to the tester list. Email-code sign-in is not switched on yet on the live site, so skip steps 2.2 to 2.5.
+- Telegram and email alerts are not switched on yet. Mark those Skipped.
 - Plans and the AI credit pack: listed testers can buy them with **no money**. The button says "Test payment, no money". No card, UPI or bank details are asked for.
 - AI features (resume check, tailored resume, best-jobs pick, team chat) answer only when the server has an AI key. If a screen says "AI features are not switched on yet", that is expected on this test site. Mark it Skipped, not Fail.
 - Do not enter real passwords, bank details or government IDs anywhere on this site.
@@ -83,13 +84,12 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 
 | # | Step | Expected result |
 |---|---|---|
-| 6.1 | Open AI Resume without a plan | The page says AI is part of Basic and Plus, with a link to plans |
+| 6.1 | Open AI Resume without a plan | The page says a plan is needed, with a link to plans |
 | 6.2 | Open AI Resume with a plan and no key | The page says AI is not switched on yet. Buttons are disabled |
 | 6.3 | With a key: press "Check my resume (3 credits)" | A score out of 100, four sub-scores, strengths and fixes appear. The text says it is Get Me Deployed's own score, not an employer or ATS rating |
 | 6.4 | With a key: press "Pick my best jobs (4 credits)" | Up to five picks with a reason each. Each links to your jobs |
 | 6.5 | With a key: choose a job and press "Write tailored resume (4 credits)" | A draft appears. Any unverified line is listed with a warning. "Download Word file" saves a .docx |
 | 6.6 | Open the same job's tailored resume again | It opens without spending credits |
-| 6.7 | Press "Copy text" | "Copied" appears |
 
 ## 7. Ask the team (needs an AI key)
 
@@ -145,4 +145,4 @@ Send one message per bug with:
 7. **Time**: the approximate time in India (IST).
 8. **Account email**: the email you signed in with, so we can look at your account. Never send a password or a sign-in code.
 
-Send bug reports to the support address shown on the Contact page. For billing questions, include the payment ID from Plans and payment. Do not send bank or card details.
+Send bug reports directly to the person who invited you (there is no support address yet). For billing questions, include the payment ID from Plans and payment. Do not send bank or card details.
