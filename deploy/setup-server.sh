@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ONE-TIME server setup for Hirely on Debian/Ubuntu. Safe to run again: it skips what already exists.
+# ONE-TIME server setup for Get Me Deployed on Debian/Ubuntu. Safe to run again: it skips what already exists.
 # Usage on the server:  sudo bash setup-server.sh hirely.example.in
 # It installs PostgreSQL (tuned for a small server), creates the database, a "hirely" system user,
 # the .env file, the systemd service, the nginx site and a nightly backup. It does not touch other sites.
@@ -45,7 +45,7 @@ if [ ! -f /srv/hirely/api/.env ]; then
   fi
   sudo -u postgres psql -tAc "select 1 from pg_database where datname='hirely'" | grep -q 1 || sudo -u postgres createdb -O hirely hirely
   cat > /srv/hirely/api/.env <<ENV
-# Hirely production settings. After any change:  sudo systemctl restart hirely-api
+# Get Me Deployed production settings. After any change:  sudo systemctl restart hirely-api
 # Every value that is empty simply leaves that feature off until you fill it in.
 NODE_ENV=production
 PORT=4100
@@ -63,7 +63,7 @@ SMTP_HOST=
 SMTP_PORT=587
 SMTP_USER=
 SMTP_PASS=
-MAIL_FROM="Hirely <alerts@$DOMAIN>"
+MAIL_FROM="Get Me Deployed <alerts@$DOMAIN>"
 
 # ---- Payments (Razorpay). Keep ALLOW_MOCK_PAYMENTS=false on the live site. When it is true, only the
 # ADMIN_EMAILS accounts can buy a plan without paying (for testing). Everyone else gets billing off. ----
@@ -71,32 +71,20 @@ ALLOW_MOCK_PAYMENTS=false
 RAZORPAY_KEY_ID=
 RAZORPAY_KEY_SECRET=
 RAZORPAY_WEBHOOK_SECRET=
-RAZORPAY_PLAN_STARTER=
+RAZORPAY_PLAN_BASIC=
 RAZORPAY_PLAN_PLUS=
-RAZORPAY_PLAN_PRO=
 
-# ---- WhatsApp Cloud API ----
-WHATSAPP_TOKEN=
-WHATSAPP_PHONE_ID=
-WHATSAPP_APP_SECRET=
-WHATSAPP_VERIFY_TOKEN=$(openssl rand -hex 16)
-WHATSAPP_TEMPLATE=job_digest
-WHATSAPP_TEMPLATE_LANG=en
-
-# ---- AI (Claude) for smarter scores and Pro tailored resumes ----
+# ---- AI (Claude): AI credits for the resume check, tailored resumes, best-jobs pick and team chat ----
 ANTHROPIC_API_KEY=
 LLM_MODEL=claude-haiku-5-5
-
-# ---- Adzuna India job search (free keys; the main source for non-tech jobs) ----
-ADZUNA_APP_ID=
-ADZUNA_APP_KEY=
+AI_USD_INR=90
 
 # ---- Shown on the policy and contact pages ----
-BUSINESS_NAME=Hirely
+BUSINESS_NAME="Get Me Deployed"
 CONTACT_EMAIL=
 BUSINESS_ADDRESS=
 GRIEVANCE_NAME=
-SUPPORT_UPI=
+SUPPORT_EMAIL=
 ENV
   chown hirely:hirely /srv/hirely/api/.env
   chmod 600 /srv/hirely/api/.env

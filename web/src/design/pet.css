@@ -30,3 +30,6 @@
 @keyframes pet-pop { from { opacity: 0; transform: translateY(8px) scale(.92); } }
 @media (max-width: 960px) { .pet-wrap { right: 8px; bottom: 74px; } .pet svg { width: 62px; height: 60px; } }
 @media (prefers-reduced-motion: reduce) { .pet-body, .pet-sprout, .pet-blink, .pet-sparks, .pet-zzz, .pet-say { animation: none !important; } .pet { transition: none; } }
+.pet-inline { display: inline-block; line-height: 0; flex: none; }
+.pet-inline .pet { transition: transform 200ms cubic-bezier(.34,1.56,.64,1); }
+.pet-inline .pet svg { filter: drop-shadow(0 4px 6px rgba(20,60,40,.2)); }

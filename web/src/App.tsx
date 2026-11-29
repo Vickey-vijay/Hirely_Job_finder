@@ -1,72 +1,51 @@
-import { useCallback, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { AnimatePresence } from "framer-motion";
 import { useAuth } from "./auth";
 import { useAccount } from "./account";
-import Aurora from "./components/Aurora";
-import Nav from "./components/Nav";
-import Splash from "./components/Splash";
-import Landing from "./pages/Landing";
+import { Loading } from "./components/app";
+import Landing, { Pricing } from "./pages/Landing";
 import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
+import Jobs from "./pages/Jobs";
+import AiResume from "./pages/AiResume";
+import Ask from "./pages/Ask";
 import Plans from "./pages/Plans";
-import Dashboard from "./pages/Dashboard";
-import Matches from "./pages/Matches";
-import Tailored from "./pages/Tailored";
 import Settings from "./pages/Settings";
 import Admin from "./pages/Admin";
+import About from "./pages/About";
 import { Contact, Privacy, Refunds, Terms } from "./pages/Legal";
 
-/** Signed-in pages. People who have not told us what they want yet are sent to the set-up steps first. */
-function Private({ children, setup = false }: { children: JSX.Element; setup?: boolean }) {
+/** Signed-in pages. Anyone who has not finished onboarding is sent to it first (except settings and plans). */
+function Private({ children, onboarded = true, admin = false }: { children: JSX.Element; onboarded?: boolean; admin?: boolean }) {
   const { user, loading } = useAuth();
   const { account, loading: accLoading } = useAccount();
-  if (loading || (user && accLoading)) return null; // checks in flight; avoids bouncing signed-in users around
-  if (!user) return <Navigate to="/login" replace />;
-  if (!setup && account && !account.profile.onboardedAt) return <Navigate to="/welcome" replace />;
+  const location = useLocation();
+  if (loading || (user && accLoading)) return <Loading label="Opening Get Me Deployed" />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (admin && !user.isAdmin) return <Navigate to="/dashboard" replace />;
+  if (onboarded && account && !account.profile.onboardedAt) return <Navigate to="/welcome" replace />;
   return children;
 }
 
-const APP_PATHS = ["/dashboard", "/matches", "/plans", "/settings"];
-
 export default function App() {
-  const [booting, setBooting] = useState(true);
-  const done = useCallback(() => setBooting(false), []);
-  const location = useLocation();
-  const { user } = useAuth();
-  const { config, account } = useAccount();
-  const showNav = !!user && APP_PATHS.some((p) => location.pathname === p);
-
-
   return (
-    <>
-      <Aurora />
-      {(config?.billingMode === "mock" || account?.testPayments) && <div className="testbar">Test mode: payments are simulated and no money is charged.</div>}
-      <AnimatePresence>{booting && <Splash key="splash" onDone={done} />}</AnimatePresence>
-      {!booting && (
-        <>
-          <AnimatePresence mode="wait">
-            <Routes location={location} key={location.pathname}>
-              <Route path="/" element={<Landing />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/refunds" element={<Refunds />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/welcome" element={<Private setup><Onboarding /></Private>} />
-              <Route path="/profile" element={<Private setup><Onboarding edit /></Private>} />
-              <Route path="/plans" element={<Private><Plans /></Private>} />
-              <Route path="/dashboard" element={<Private><Dashboard /></Private>} />
-              <Route path="/matches" element={<Private><Matches /></Private>} />
-              <Route path="/matches/:id/resume" element={<Private><Tailored /></Private>} />
-              <Route path="/settings" element={<Private><Settings /></Private>} />
-              <Route path="/admin" element={<Private setup><Admin /></Private>} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </AnimatePresence>
-          {showNav && <Nav />}
-        </>
-      )}
-    </>
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/pricing" element={<Pricing />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/refunds" element={<Refunds />} />
+      <Route path="/contact" element={<Contact />} />
+      <Route path="/welcome" element={<Private onboarded={false}><Onboarding /></Private>} />
+      <Route path="/profile" element={<Navigate to="/welcome?review=1" replace />} />
+      <Route path="/dashboard" element={<Private><Jobs /></Private>} />
+      <Route path="/ai" element={<Private><AiResume /></Private>} />
+      <Route path="/ask" element={<Private><Ask /></Private>} />
+      <Route path="/plans" element={<Private onboarded={false}><Plans /></Private>} />
+      <Route path="/settings" element={<Private onboarded={false}><Settings /></Private>} />
+      <Route path="/admin" element={<Private admin><Admin /></Private>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

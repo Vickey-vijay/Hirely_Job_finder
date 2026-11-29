@@ -118,7 +118,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     llm: v("ANTHROPIC_API_KEY") ? { apiKey: v("ANTHROPIC_API_KEY"), model: v("LLM_MODEL") || "claude-haiku-5-5", usdInr } : undefined,
     ingestEnabled: v("INGEST_ENABLED") !== "false",
     business: {
-      name: v("BUSINESS_NAME") || "Hirely",
+      name: v("BUSINESS_NAME") || "Get Me Deployed",
       contactEmail: v("CONTACT_EMAIL"),
       supportUpi: v("SUPPORT_UPI"),
       grievanceName: v("GRIEVANCE_NAME"),

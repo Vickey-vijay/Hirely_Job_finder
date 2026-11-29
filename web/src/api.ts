@@ -1,124 +1,250 @@
-/** Typed calls to the Hirely API. Every function throws ApiError with a message that is safe to show the user. */
+/** Typed calls to the Get Me Deployed API. Shapes follow api/src (routes.ts, routes-relaunch.ts, plans.ts, intake). */
 
-export type Plan = { id: "starter" | "plus" | "pro"; name: string; pricePaise: number; maxRoles: number; instantAlerts: boolean; whatsappInstant: boolean; tailoredResume: boolean; tailorPerDay: number; tagline: string; features: string[] };
-export type Domain = { name: string; roles: string[]; skills: string[] };
-/** Daily limit for instant alerts (per India day). The server clamps to the same range. */
-export const ALERTS_MIN = 1;
-export const ALERTS_MAX = 10;
+export type PlanId = "basic" | "plus";
+export type Plan = { id: PlanId; name: string; pricePaise: number; maxRoles: number; tagline: string; features: string[] };
+export type Country = { code: string; name: string; tz: string };
+export type Business = { name: string; contactEmail: string; supportUpi: string; grievanceName: string; address: string };
+export type BillingMode = "subscription" | "pass" | "mock" | "off";
+
 export type PublicConfig = {
-  plans: Plan[]; billingMode: "subscription" | "pass" | "mock" | "off"; googleClientId: string; emailLogin: boolean; whatsapp: boolean; ai: boolean;
+  plans: Plan[];
+  creditPack: { name: string; pricePaise: number; credits: number; validDays: number; maxBalance: number };
+  creditCosts: { resumeCheck: number; tailor: number; bestJobs: number; chatShort: number; chatLong: number };
+  trialCredits: { credits: number; days: number; plan: string };
+  plusMonthCredits: number;
+  refund: { title: string; text: string };
+  billingMode: BillingMode;
+  googleClientId: string;
+  emailLogin: boolean;
+  whatsapp: string;
   telegram: { enabled: boolean; botUsername: string };
-  business: { name: string; contactEmail: string; supportUpi: string; grievanceName: string; address: string };
-  domains: Domain[]; cities: string[]; stats: { jobs: number; companies: number; sources: number };
+  ai: boolean;
+  supportEmail: string;
+  business: Business;
+  domains: { name: string; roles: string[]; skills: string[] }[];
+  cities: string[];
+  countries: Country[];
+  internshipRoles: string[];
+  stats: { jobs: number; companies: number; sources: number };
 };
+
+export type User = { id: string; name: string; email: string; picture: string | null; isAdmin: boolean };
+
 export type Profile = {
-  phone: string | null; whatsappOptIn: boolean; emailInstant: boolean; emailDigest: boolean; maxAlertsPerDay: number;
-  telegramConnected: boolean; telegramAlerts: boolean; headline: string; domain: string; roles: string[]; skills: string[]; locations: string[];
-  remoteOk: boolean; experienceYears: number; resumeFilename: string | null; resumeUploadedAt: string | null; hasResume: boolean; alertsPaused: boolean; gotJobAt: string | null; onboardedAt: string | null;
+  telegramConnected: boolean; telegramAlerts: boolean; headline: string | null; domain: string | null;
+  roles: string[]; skills: string[]; locations: string[]; remoteOk: boolean; remotePref: "remote" | "hybrid" | "onsite" | "any";
+  lookingFor: "jobs" | "internships" | "both"; experienceYears: number | null; fieldYears: number | null;
+  homeCountry: string | null; workCountries: string[]; needsSponsorship: boolean; timezone: string;
+  maxAlertsPerDay: number; emailInstant: boolean; emailDigest: boolean; promosOptIn: boolean;
+  resumeFilename: string | null; resumeUploadedAt: string | null; hasResume: boolean;
+  alertsPaused: boolean; gotJobAt: string | null; onboardedAt: string | null;
 };
-export type Subscription = { plan: Plan["id"]; planName: string; status: string; provider: string; autoRenews: boolean; cancelAtPeriodEnd: boolean; periodStart: string | null; periodEnd: string | null };
-export type Account = { profile: Profile; testPayments?: boolean; subscription: Subscription | null; matches: { total: number; today: number; best: number | null } };
+
+export type Subscription = {
+  plan: PlanId; planName: string; status: string; provider: string; autoRenews: boolean; cancelAtPeriodEnd: boolean;
+  periodStart: string | null; periodEnd: string | null;
+};
+
+export type Account = {
+  user: User; profile: Profile; testPayments: boolean; subscription: Subscription | null;
+  matches: { total: number; today: number; best: number | null };
+};
+
 export type Match = {
-  id: string; score: number; reasons: string[]; why: string | null; status: "new" | "applied" | "dismissed"; feedback: "good" | "bad" | null; createdAt: string;
-  title: string; company: string; location: string; remote: boolean; url: string; salary: string | null; postedAt: string | null; active: boolean; tailored: boolean;
+  id: string; score: number; reasons: string[]; why: string | null; status: "new" | "applied" | "dismissed";
+  feedback: "good" | "bad" | null; createdAt: string; title: string; company: string; location: string; remote: boolean;
+  url: string; salary: string | null; postedAt: string | null; active: boolean; jobType: "job" | "internship";
+  scope: "country" | "region" | "worldwide" | "unknown"; countries: string[]; tailored: boolean;
 };
-export type Guess = { roles: string[]; skills: string[]; locations: string[]; experienceYears: number; headline: string };
-export type Preview = { count: number; strong: number; examples: { title: string; company: string; location: string; score: number; reasons: string[] }[] };
+
+export type Credits = {
+  remaining: number; used: number; granted: number; nearestExpiry: string | null; packBalance: number; packCap: number;
+  grants: { id: string; source: "trial" | "plus_month" | "pack"; amount: number; used: number; remaining: number; grantedAt: string; expiresAt: string }[];
+};
+
+export type Option = { value: string; label: string };
+export type Question = {
+  key: string; label: string; kind: "single" | "multi" | "number" | "bool"; prompt: string;
+  options: Option[] | null; max: number | null; value: unknown; answered: boolean; contradiction: boolean;
+  foundText: string | null; prefilledText: string | null; confidence: "high" | "medium" | null;
+};
+export type IntakeView = { next: Question | null; questions: Question[]; complete: boolean; progress: { answered: number; total: number } };
+
+export type ResumeGuess = { headline: string; roles: string[]; skills: string[]; locations: string[]; countries: string[]; experienceYears: number | null; fieldYears: number | null };
+export type Preview = { count: number; strong: number; covered: boolean; roles: { role: string; count: number }[]; examples: { title: string; company: string; location: string; score: number; reasons: string[] }[] };
+export type NicheRequest = { id: string; niche: string; countries: string[]; covered: boolean; status: "open" | "added"; createdAt: string; addedAt: string | null };
+
+export type ResumeCheck = {
+  score: number; subscores: { match: number; clarity: number; impact: number; skills: number }; strengths: string[]; fixes: string[];
+};
+export type ChatMessage = { role: "user" | "assistant"; content: string; createdAt: string };
+
+export type PayCheckout = {
+  mode: "subscription" | "pass" | "mock"; keyId?: string; subscriptionId?: string; orderId?: string; ref?: string;
+  amountPaise: number; planName: string; prefill: { name: string; email: string };
+};
 
 const MESSAGES: Record<string, string> = {
   unauthenticated: "Please sign in again.",
-  invalid_phone: "That doesn't look like an Indian mobile number. Use 10 digits, for example 98765 43210.",
+  network: "Can't reach the server. Check your connection and try again.",
+  rate: "Too many tries. Please wait a minute.",
   roles_required: "Add at least one job role you want.",
   invalid_experience: "Enter your years of experience as a number.",
+  invalid_country: "One of the countries is not in our list.",
+  invalid_timezone: "That time zone is not recognised.",
+  invalid_answer: "That answer is not one we can use. Please check it and try again.",
+  unknown_question: "That question is no longer open. Refresh the page and try again.",
+  invalid_niche: "Enter a job role of 2 to 80 characters.",
+  already_requested: "You have already asked for this niche.",
+  no_file: "Choose a file first.",
   unsupported_file: "Please upload a PDF, DOCX or TXT file.",
-  empty_resume: "We couldn't read any text in that file. If it is a scanned image, upload a typed PDF or DOCX instead.",
-  unreadable_file: "We couldn't open that file. Try saving it again as PDF.",
+  empty_resume: "We could not read any text in that file. If it is a scanned image, upload a typed PDF or DOCX instead.",
+  unreadable_file: "We could not open that file. Try saving it again as PDF.",
   file_too_large: "That file is over 5 MB. Please upload a smaller one.",
-  billing_off: "Payments are not switched on yet. Please check back soon.",
-  already_subscribed: "You already have this plan (or a higher one).",
-  downgrade_at_period_end: "To move to a smaller plan, stop renewal and pick the new plan when the current month ends.",
-  payment_provider_error: "The payment service didn't respond. Nothing was charged. Please try again.",
-  bad_signature: "We couldn't verify that payment. If money was taken, it will be matched automatically within a few minutes; otherwise contact us.",
-  pro_required: "Tailored resumes are part of the Pro plan.",
-  telegram_disabled: "Telegram alerts are not switched on yet. Check back soon.",
-  ai_not_configured: "Tailored resumes are not switched on yet.",
-  resume_required: "Upload your resume first so we have something to tailor.",
-  daily_limit: "You've used today's tailored resumes. More are available tomorrow.",
-  tailor_failed: "We couldn't write that resume just now. Please try again.",
-  cancel_failed: "We couldn't reach the payment service to stop your renewal. Please try again in a minute.",
-  origin_not_allowed: "This page is not allowed to do that.",
   pdf_too_long: "That PDF has more than 40 pages. Please upload a shorter resume.",
   docx_too_large: "That Word file is too large to read. Save a simpler copy and try again.",
   docx_too_complex: "That Word file has too many parts for us to read safely. Save it again as PDF and retry.",
   extract_timeout: "Reading that file took too long. Try a smaller file, or save it again as PDF.",
   upload_limit: "You have reached today's resume uploads (5 a day). Please try again tomorrow.",
+  resume_required: "Upload your resume first so we have something to work from.",
+  no_matches: "You have no matches yet to pick from. New matches appear here as we find them.",
+  billing_off: "Payments are not switched on yet. Please check back soon.",
+  plan_required: "Choose a plan first. AI features are part of Basic and Plus.",
+  already_subscribed: "You already have this plan or a higher one.",
+  downgrade_at_period_end: "To move to a smaller plan, stop renewal and choose the new plan when this month ends.",
+  pack_cap: "This purchase would take your pack above the maximum balance. Use some credits first.",
+  payment_provider_error: "The payment service did not respond. Nothing was charged. Please try again.",
+  bad_signature: "We could not verify that payment. If money was taken, it will be matched automatically within a few minutes. Otherwise email support.",
+  telegram_disabled: "Telegram alerts are not switched on yet. Check back soon.",
+  ai_not_configured: "AI features are not switched on yet.",
+  ai_paused: "AI features are paused until next month. Your matches still work.",
+  insufficient_credits: "You do not have enough AI credits for this. Top up in Plans.",
+  rate_limited: "You have used many AI actions this hour. Please try again later.",
+  ai_failed: "The AI could not answer just now. No credits were used. Please try again.",
+  bad_message: "Write a message of up to 1,000 characters.",
+  cancel_failed: "We could not reach the payment service to stop renewal. Please try again in a minute.",
+  email_failed: "We could not send the email. Please try again.",
+  too_many_codes: "Too many codes requested. Please wait a few minutes.",
   too_many_attempts: "Too many wrong codes for this email. Please wait 10 minutes and request a new code.",
-  email_codes_full: "We can't send sign-in codes right now. Please try again later.",
+  email_codes_full: "We cannot send sign-in codes right now. Please try again later.",
+  email_login_disabled: "Email sign-in is not switched on yet.",
+  invalid_email: "That email does not look right. Please check it.",
+  invalid_code: "That code is wrong or expired. Check it, or request a new one.",
   terms_required: "Please agree to the Terms and Privacy Policy to continue.",
   google_account_conflict: "This email is already linked to a different Google account.",
+  google_login_disabled: "Google sign-in is not switched on yet.",
+  invalid_google_token: "Google sign-in did not go through. Please try again.",
+  forbidden: "This page is only for the site owner.",
+  not_found: "We could not find that. It may have been removed.",
+  origin_not_allowed: "This page is not allowed to do that.",
+  server_error: "Something went wrong on our side. Please try again.",
 };
 
 export class ApiError extends Error {
-  constructor(public code: string, public status: number) { super(MESSAGES[code] ?? "Something went wrong. Please try again."); }
+  constructor(public code: string, public status: number, message?: string) {
+    super(message ?? MESSAGES[code] ?? "Something went wrong. Please try again.");
+  }
 }
+
+/** The plain message for any error. */
+export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
+    const isForm = body instanceof FormData;
     res = await fetch(path, {
       method,
-      headers: body instanceof FormData || body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
+      headers: isForm || body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
     });
   } catch {
     throw new ApiError("network", 0);
   }
   if (res.status === 204) return undefined as T;
   const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new ApiError(res.status === 429 && !data.error ? "rate" : data.error ?? "server_error", res.status);
+  if (!res.ok) {
+    const code = res.status === 429 && !data.error ? "rate" : data.error ?? "server_error";
+    throw new ApiError(code, res.status);
+  }
   return data as T;
 }
-MESSAGES.network = "Can't reach the server. Check your connection and try again.";
-MESSAGES.rate = "Too many tries. Please wait a minute.";
+
+const qs = (params: Record<string, string>) => `?${new URLSearchParams(params).toString()}`;
 
 export const api = {
+  // Public and account
   config: () => call<PublicConfig>("GET", "/api/public/config"),
   account: () => call<Account>("GET", "/api/account"),
   saveProfile: (p: Record<string, unknown>) => call<{ profile: Profile }>("PUT", "/api/profile", p),
-  uploadResume: (file: File) => { const f = new FormData(); f.append("file", file); return call<{ guess: Guess; usedAi: boolean }>("POST", "/api/profile/resume", f); },
+  uploadResume: (file: File) => {
+    const f = new FormData();
+    f.append("file", file);
+    return call<{ guess: ResumeGuess; chars: number }>("POST", "/api/profile/resume", f);
+  },
   deleteResume: () => call<void>("DELETE", "/api/profile/resume"),
-  alerts: (b: { paused?: boolean; whatsappOptIn?: boolean; emailInstant?: boolean; emailDigest?: boolean; telegramAlerts?: boolean; maxAlertsPerDay?: number }) =>
+  alerts: (b: { paused?: boolean; emailInstant?: boolean; emailDigest?: boolean; telegramAlerts?: boolean; maxAlertsPerDay?: number; promosOptIn?: boolean }) =>
     call<{ profile: Profile }>("PATCH", "/api/account/alerts", b),
-  telegramLink: () => call<{ token: string; url: string; expiresAt: string }>("POST", "/api/account/telegram/link", {}),
-  telegramDisconnect: () => call<{ profile: Profile }>("POST", "/api/account/telegram/disconnect", {}),
   gotJob: () => call<{ subscription: Subscription | null }>("POST", "/api/account/got-job", {}),
   lookingAgain: () => call<void>("POST", "/api/account/looking-again", {}),
+  telegramLink: () => call<{ token: string; url: string; expiresAt: string }>("POST", "/api/account/telegram/link", {}),
+  telegramDisconnect: () => call<{ profile: Profile }>("POST", "/api/account/telegram/disconnect", {}),
   deleteAccount: () => call<void>("DELETE", "/api/account"),
-  matches: (status: string) => call<{ matches: Match[]; subscribed: boolean }>("GET", `/api/matches?status=${status}`),
+  logout: () => call<void>("POST", "/api/auth/logout", {}),
+  exportUrl: "/api/account/export",
+
+  // Intake (onboarding chat)
+  intake: () => call<IntakeView>("GET", "/api/intake"),
+  answer: (key: string, value: unknown) => call<{ ok: true; saved: string; next: Question | null; complete: boolean }>("POST", "/api/intake/answer", { key, value }),
+  intakeSummary: () => call<{ items: { key: string; label: string; value: unknown; contradiction: boolean }[]; complete: boolean }>("GET", "/api/intake/summary"),
+
+  // Matches and supply
+  matches: (status: "new" | "applied" | "dismissed") => call<{ matches: Match[]; subscribed: boolean }>("GET", `/api/matches${qs({ status })}`),
   preview: () => call<Preview>("GET", "/api/matches/preview"),
-  updateMatch: (id: string, b: { status?: string; feedback?: string }) => call<{ ok: true }>("PATCH", `/api/matches/${id}`, b),
-  tailor: (id: string) => call<{ content: string }>("POST", `/api/matches/${id}/tailor`, {}),
-  tailored: (id: string) => call<{ content: string; title: string; company: string; url: string }>("GET", `/api/matches/${id}/tailor`),
-  billing: () => call<{ mode: string; subscription: Subscription | null; payments: { id: string; amountPaise: number; status: string; at: string }[] }>("GET", "/api/billing"),
-  checkout: (plan: string) => call<{ mode: "subscription" | "pass" | "mock"; keyId?: string; subscriptionId?: string; orderId?: string; ref?: string; amountPaise: number; planName: string; prefill: { name: string; email: string } }>("POST", "/api/billing/checkout", { plan }),
-  confirm: (b: Record<string, string>) => call<{ subscription: Subscription }>("POST", "/api/billing/confirm", b),
-  cancel: (reason: string) => call<{ subscription: Subscription | null }>("POST", "/api/billing/cancel", { reason }),
+  updateMatch: (id: string, b: { status?: "new" | "applied" | "dismissed"; feedback?: "good" | "bad" }) => call<{ ok: true }>("PATCH", `/api/matches/${encodeURIComponent(id)}`, b),
+  tailor: (id: string) => call<{ content: string; unverified: string[]; charged: boolean; creditCost: number }>("POST", `/api/matches/${encodeURIComponent(id)}/tailor`, {}),
+  tailored: (id: string) => call<{ content: string; createdAt: string; title: string; company: string; url: string; unverified: string[] }>("GET", `/api/matches/${encodeURIComponent(id)}/tailor`),
+  tailorWordUrl: (id: string) => `/api/matches/${encodeURIComponent(id)}/tailor.docx`,
+
+  // Niche requests
+  requestNiche: (niche: string, countries?: string[]) =>
+    call<{ id: string; status: string; covered: boolean; duplicate: boolean; emailed?: boolean; willAddWithin24h: boolean; message: string }>(
+      "POST", "/api/niche-requests", { niche, countries }),
+  nicheRequests: () => call<{ requests: NicheRequest[] }>("GET", "/api/niche-requests"),
+
+  // Credits and billing
+  credits: () => call<Credits>("GET", "/api/credits"),
+  billing: () => call<{ mode: BillingMode; subscription: Subscription | null; history: Subscription[]; payments: { id: string; amountPaise: number; status: string; at: string }[] }>("GET", "/api/billing"),
+  checkout: (plan: PlanId) => call<PayCheckout>("POST", "/api/billing/checkout", { plan }),
+  confirmPlan: (b: Record<string, string>) => call<{ subscription: Subscription }>("POST", "/api/billing/confirm", b),
+  cancelRenewal: () => call<{ subscription: Subscription | null }>("POST", "/api/billing/cancel", { reason: "user" }),
+  packCheckout: () => call<{ mode: "pass" | "mock"; keyId?: string; orderId?: string; ref?: string; amountPaise: number; credits: number }>("POST", "/api/credits/pack/checkout", {}),
+  confirmPack: (b: Record<string, string>) => call<Credits>("POST", "/api/credits/pack/confirm", b),
+
+  // AI (credits)
+  resumeCheck: () => call<{ check: { result: ResumeCheck; createdAt: string } | null; creditCost: number }>("GET", "/api/ai/resume-check"),
+  runResumeCheck: (targetRole: string) => call<{ result: ResumeCheck; charged: boolean; creditCost: number }>("POST", "/api/ai/resume-check", { targetRole: targetRole || undefined }),
+  bestJobs: () => call<{ picks: { matchId: string; title: string; company: string; location: string; score: number; reason: string }[]; charged: boolean; creditCost: number }>("POST", "/api/ai/best-jobs", {}),
+  chat: (mode: "resume" | "interview") => call<{ mode: string; messages: ChatMessage[]; balance: number }>("GET", `/api/ai/chat${qs({ mode })}`),
+  send: (mode: "resume" | "interview", message: string) => call<{ reply: string; blocked: boolean; charged: boolean; creditCost: number }>("POST", "/api/ai/chat", { mode, message }),
+
+  // Admin
   admin: {
     overview: () => call<Record<string, any>>("GET", "/api/admin/overview"),
     sources: () => call<{ kinds: string[]; sources: any[] }>("GET", "/api/admin/sources"),
     addSource: (b: { kind: string; token: string; company: string }) => call("POST", "/api/admin/sources", b),
     toggleSource: (id: string, enabled: boolean) => call("PATCH", `/api/admin/sources/${id}`, { enabled }),
     users: () => call<{ users: any[] }>("GET", "/api/admin/users"),
+    niches: (status: "open" | "added" | "all") => call<{ supportEmail: string; mailConfigured: boolean; requests: any[] }>("GET", `/api/admin/niche-requests${qs({ status })}`),
+    markAdded: (id: string) => call<{ ok: true; emailed: boolean }>("POST", `/api/admin/niche-requests/${encodeURIComponent(id)}/added`, {}),
+    ai: () => call<{ month: string; spentRs: number; ceilingRs: number; paused: boolean; activeCreditUsers: number; events: any[] }>("GET", "/api/admin/ai"),
   },
 };
 
-/** The tailored resume as a Word file (same site, so the signed-in cookie is sent). */
-export const tailorWordUrl = (matchId: string) => `/api/matches/${encodeURIComponent(matchId)}/tailor.docx`;
-
-export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+export const rupees = (paise: number) => `Rs ${Math.round(paise / 100).toLocaleString("en-IN")}`;
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
-export const daysLeft = (iso: string | null | undefined) => (iso ? Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000)) : 0);
-export function ago(iso: string | null): string {
+export function ago(iso: string | null | undefined): string {
   if (!iso) return "";
   const h = (Date.now() - new Date(iso).getTime()) / 3_600_000;
   if (h < 1) return "just now";
@@ -127,35 +253,22 @@ export function ago(iso: string | null): string {
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
 
-declare global { interface Window { Razorpay?: new (opts: Record<string, unknown>) => { open(): void; on(ev: string, cb: (r: unknown) => void): void } } }
-
-function loadRazorpay(): Promise<void> {
-  if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => resolve();
-    s.onerror = () => reject(new ApiError("payment_provider_error", 0));
-    document.body.appendChild(s);
-  });
+declare global {
+  interface Window { Razorpay?: new (opts: Record<string, unknown>) => { open(): void; on(ev: string, cb: (r: unknown) => void): void } }
 }
 
-/** Runs the whole purchase: creates the order, opens Razorpay, confirms the result. Resolves null if the user closes the window. */
-export async function buyPlan(plan: Plan["id"], businessName: string): Promise<Subscription | null> {
-  const co = await api.checkout(plan);
-  if (co.mode === "mock") return (await api.confirm({ ref: co.ref! })).subscription;
-  await loadRazorpay();
-  return new Promise((resolve, reject) => {
-    const rz = new window.Razorpay!({
-      key: co.keyId,
-      ...(co.mode === "subscription" ? { subscription_id: co.subscriptionId } : { order_id: co.orderId, amount: co.amountPaise, currency: "INR" }),
-      name: businessName,
-      description: `${co.planName} plan, ${rupees(co.amountPaise)} a month`,
-      prefill: co.prefill,
-      theme: { color: "#1f5fd1" },
-      modal: { ondismiss: () => resolve(null) },
-      handler: (r: Record<string, string>) => { api.confirm(r).then((d) => resolve(d.subscription)).catch(reject); },
+let razorpayLoad: Promise<void> | null = null;
+/** Loads Razorpay Checkout once. Rejects with a plain error when the script cannot load. */
+export function loadRazorpay(): Promise<void> {
+  if (window.Razorpay) return Promise.resolve();
+  if (!razorpayLoad) {
+    razorpayLoad = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.onload = () => resolve();
+      s.onerror = () => { razorpayLoad = null; reject(new ApiError("payment_provider_error", 0)); };
+      document.body.appendChild(s);
     });
-    rz.open();
-  });
+  }
+  return razorpayLoad;
 }

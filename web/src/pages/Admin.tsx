@@ -1,105 +1,163 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
-import { ago, api, fmtDate, rupees } from "../api";
-import { useAuth } from "../auth";
-import Transition from "../components/Transition";
-import { Brand, Toggle } from "../components/ui";
+import { useEffect, useState, type FormEvent } from "react";
+import { api, errorText, fmtDate, rupees } from "../api";
+import { AppFrame, ConfirmDialog, ErrorLine, Loading, useApp } from "../components/app";
 
-/** Owner-only page: health of the business and the job sources. Open to emails listed in ADMIN_EMAILS. */
+type Status = "open" | "added" | "all";
+
 export default function Admin() {
-  const { user } = useAuth();
-  const [o, setO] = useState<Record<string, any> | null>(null);
-  const [sources, setSources] = useState<any[]>([]);
-  const [kinds, setKinds] = useState<string[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [form, setForm] = useState({ kind: "greenhouse", token: "", company: "" });
-  const [msg, setMsg] = useState("");
-  const [filter, setFilter] = useState("");
+  const { toast } = useApp();
+  const [overview, setOverview] = useState<Record<string, any> | null>(null);
+  const [ai, setAi] = useState<Awaited<ReturnType<typeof api.admin.ai>> | null>(null);
+  const [niches, setNiches] = useState<{ supportEmail: string; mailConfigured: boolean; requests: any[] } | null>(null);
+  const [status, setStatus] = useState<Status>("open");
+  const [sources, setSources] = useState<{ kinds: string[]; sources: any[] } | null>(null);
+  const [users, setUsers] = useState<any[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [markId, setMarkId] = useState<string | null>(null);
+  const [src, setSrc] = useState({ kind: "", token: "", company: "" });
 
-  const load = useCallback(() => {
-    api.admin.overview().then(setO).catch(() => {});
-    api.admin.sources().then((d) => { setSources(d.sources); setKinds(d.kinds); }).catch(() => {});
-    api.admin.users().then((d) => setUsers(d.users)).catch(() => {});
-  }, []);
-  useEffect(load, [load]);
-
-  if (user && !user.isAdmin) return <Navigate to="/dashboard" replace />;
-
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    try { await api.admin.addSource(form); setMsg(`Added ${form.kind}: ${form.token}. It will be polled within a minute.`); setForm({ ...form, token: "", company: "" }); load(); }
-    catch { setMsg("Could not add that source. Check the board name."); }
+  const loadAll = async () => {
+    setError("");
+    try {
+      const [o, a, s, u] = await Promise.all([api.admin.overview(), api.admin.ai(), api.admin.sources(), api.admin.users()]);
+      setOverview(o); setAi(a); setSources(s); setUsers(u.users);
+    } catch (e) { setError(errorText(e)); }
   };
-  const toggle = async (id: string, enabled: boolean) => { setSources((s) => s.map((x) => (x.id === id ? { ...x, enabled } : x))); await api.admin.toggleSource(id, enabled).catch(() => {}); };
-  const shown = sources.filter((s) => !filter || `${s.company} ${s.kind} ${s.token}`.toLowerCase().includes(filter.toLowerCase()));
-  const on = (v: boolean) => <span className={`badge ${v ? "" : "amber"}`}>{v ? "on" : "not set"}</span>;
+  const loadNiches = async (s: Status) => {
+    try { setNiches(await api.admin.niches(s)); } catch (e) { setError(errorText(e)); }
+  };
+  useEffect(() => { void loadAll(); }, []);
+  useEffect(() => { void loadNiches(status); }, [status]);
+
+  const markAdded = async () => {
+    if (!markId) return;
+    setBusy("mark");
+    try {
+      const r = await api.admin.markAdded(markId);
+      setMarkId(null);
+      toast(r.emailed ? "Marked added and the person was emailed" : "Marked added. Mail is off, so tell the person yourself.");
+      await loadNiches(status);
+    } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+
+  const toggle = async (id: string, enabled: boolean) => {
+    setBusy(id);
+    try { await api.admin.toggleSource(id, enabled); await loadAll(); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+
+  const addSource = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy("add");
+    try { await api.admin.addSource(src); setSrc({ kind: "", token: "", company: "" }); await loadAll(); toast("Source added"); }
+    catch (err) { setError(errorText(err)); } finally { setBusy(null); }
+  };
+
+  if (!overview && !error) return <AppFrame variant="wide"><Loading label="Loading the admin page" /></AppFrame>;
+
+  const o = overview ?? {};
+  const tiles: [string, string | number][] = overview ? [
+    ["Users", o.users], ["Onboarded", o.onboarded], ["Active subscribers", o.activeSubscribers],
+    ["Revenue this month", rupees(o.revenueThisMonthPaise ?? 0)], ["Open jobs", o.jobs], ["New jobs, 24 h", o.jobs24],
+    ["Matches, 24 h", o.matches24], ["Alerts sent, 24 h", o.sent24], ["Alerts failed, 24 h", o.failed24],
+    ["Open niche requests", o.openNicheRequests],
+  ] : [];
 
   return (
-    <Transition>
-      <main className="page wide">
-        <header className="topbar"><Brand to="/dashboard" /><Link to="/dashboard" className="btn soft sm">Back to app</Link></header>
-        <h1 style={{ fontSize: 32 }}>Admin</h1>
+    <AppFrame variant="wide">
+      <main className="hx-main" aria-labelledby="adm-title">
+        <header><h1 id="adm-title" className="hx-h1">Admin</h1>{overview && <span className="hx-badge">Billing: {o.config?.billingMode}</span>}</header>
+        <ErrorLine msg={error} />
 
-        {o && (
-          <>
-            <div className="stats">
-              <div className="card stat"><b>{o.users}</b><span className="muted">users ({o.onboarded} with a profile)</span></div>
-              <div className="card stat"><b>{o.activeSubscribers}</b><span className="muted">paying now{o.byPlan?.length ? ` · ${o.byPlan.map((p: any) => `${p.plan} ${p.users}`).join(", ")}` : ""}</span></div>
-              <div className="card stat"><b>{rupees(o.revenueThisMonthPaise)}</b><span className="muted">collected this month</span></div>
-              <div className="card stat"><b>{o.jobs}</b><span className="muted">open jobs · {o.jobs24} new in 24h</span></div>
-              <div className="card stat"><b>{o.matches24}</b><span className="muted">matches made in 24h</span></div>
-              <div className="card stat"><b>{o.sent24}</b><span className="muted">alerts sent in 24h · {o.failed24} failed</span></div>
+        {overview && (
+          <section className="hx-stack" aria-labelledby="ov-title">
+            <h2 id="ov-title" className="hx-h2">Overview</h2>
+            <div className="hx-plans" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+              {tiles.map(([k, v]) => (
+                <div key={k} className="hx-card plain" style={{ display: "grid", gap: 4 }}>
+                  <span className="hx-hint">{k}</span>
+                  <b className="hx-h2" style={{ fontSize: 20 }}>{v ?? 0}</b>
+                </div>
+              ))}
             </div>
-            <div className="card flat row-gap" style={{ marginBottom: 16 }}>
-              <b>Switches:</b>
-              <span>Payments <span className={`badge ${o.config.billingMode === "subscription" ? "" : "amber"}`}>{o.config.billingMode}</span></span>
-              <span>Google sign-in {on(o.config.google)}</span><span>Email {on(o.config.emailLogin)}</span><span>WhatsApp {on(o.config.whatsapp)}</span><span>AI {on(o.config.ai)}</span><span>Adzuna {on(o.config.adzuna)}</span>
-            </div>
-            {o.badSources?.length > 0 && (
-              <div className="note" style={{ marginBottom: 16 }}><b>Sources failing:</b> {o.badSources.map((s: any) => `${s.company} (${s.kind}, ${s.failCount}× ${s.lastError ?? ""})`).join("; ")}</div>
-            )}
-          </>
+          </section>
         )}
 
-        <section className="card" style={{ marginBottom: 16 }}>
-          <div className="spread"><h3>Job sources ({sources.filter((s) => s.enabled).length} on, {sources.length} total)</h3><input className="field" style={{ maxWidth: 240 }} placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
-          <form onSubmit={add} className="row-gap" style={{ margin: "14px 0" }}>
-            <select className="field" style={{ maxWidth: 190 }} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
-            <input className="field" style={{ maxWidth: 220 }} placeholder="Board name, e.g. razorpay" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} required />
-            <input className="field" style={{ maxWidth: 220 }} placeholder="Company name" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} />
-            <button className="btn sm">Add source</button>
-          </form>
-          {msg && <p className="note green" style={{ marginBottom: 12 }}>{msg}</p>}
-          <div className="scroll-x" style={{ maxHeight: 480, overflowY: "auto" }}>
-            <table className="tbl">
-              <thead><tr><th>Company</th><th>Type</th><th>Board</th><th>India jobs</th><th>Last OK</th><th>Problem</th><th>On</th></tr></thead>
-              <tbody>
-                {shown.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.company}</td><td>{s.kind}</td><td className="muted">{s.token}</td><td>{s.jobs}</td><td className="muted">{s.lastOkAt ? ago(s.lastOkAt) : "never"}</td>
-                    <td className="muted">{s.failCount ? `${s.failCount}× ${s.lastError ?? ""}` : ""}</td>
-                    <td><Toggle label={`Source ${s.company}`} on={s.enabled} onChange={(v) => toggle(s.id, v)} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {ai && (
+          <section className="hx-card plain hx-stack" aria-labelledby="ai-title" style={{ gap: 8 }}>
+            <h2 id="ai-title" className="hx-h2">AI spend this month ({ai.month})</h2>
+            <p className="hx-sub">{rupees(ai.spentRs * 100)} of a {rupees(ai.ceilingRs * 100)} ceiling. {ai.activeCreditUsers} people hold credits. {ai.paused ? "AI is paused for this month." : "AI is running."}</p>
+          </section>
+        )}
+
+        <section className="hx-stack" aria-labelledby="niche-title">
+          <div className="hx-row">
+            <h2 id="niche-title" className="hx-h2">Niche requests</h2>
+            <div className="hx-seg" role="group" aria-label="Filter requests" style={{ margin: 0, maxWidth: 300 }}>
+              {(["open", "added", "all"] as Status[]).map((s) => (
+                <button key={s} type="button" className="hx-press" aria-pressed={status === s} onClick={() => setStatus(s)}>{s === "open" ? "Open" : s === "added" ? "Added" : "All"}</button>
+              ))}
+            </div>
           </div>
+          {niches && !niches.mailConfigured && <p className="hx-notice warn">Mail is off, so no email goes to the founder or to the person. Tell them yourself when you mark a niche added.</p>}
+          {niches && (
+            <div className="hx-card plain hx-stack" style={{ gap: 0, padding: "4px 16px" }}>
+              {niches.requests.length === 0 && <p className="hx-sub" style={{ padding: "14px 0" }}>No requests here.</p>}
+              {niches.requests.map((r) => (
+                <div key={r.id} className="hx-switch" style={{ alignItems: "center" }}>
+                  <div className="txt">
+                    <b>{r.niche}</b>
+                    <span className="hx-hint">{(r.countries ?? []).join(", ")} &middot; {r.name} ({r.email}) &middot; {fmtDate(r.createdAt)}{r.status === "added" ? ` &middot; added ${fmtDate(r.addedAt)}` : ""}</span>
+                  </div>
+                  {r.status === "open" ? (
+                    <button type="button" className="hx-press hx-pill small" onClick={() => setMarkId(r.id)} disabled={busy !== null}>Mark added</button>
+                  ) : <span className="hx-badge">Added</span>}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        <section className="card">
-          <h3>Users ({users.length})</h3>
-          <div className="scroll-x" style={{ marginTop: 10 }}>
-            <table className="tbl">
-              <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Plan</th><th>Roles</th><th>Matches</th><th>WhatsApp</th><th>Got job</th></tr></thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id}><td>{u.name}</td><td className="muted">{u.email}</td><td>{fmtDate(u.createdAt)}</td><td>{u.plan ?? ""}</td><td className="muted">{(u.roles ?? []).join(", ")}</td><td>{u.matches}</td><td>{u.whatsapp ? "yes" : ""}</td><td>{u.gotJobAt ? fmtDate(u.gotJobAt) : ""}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {sources && (
+          <section className="hx-stack" aria-labelledby="src-title">
+            <h2 id="src-title" className="hx-h2">Job sources ({sources.sources.length})</h2>
+            <form onSubmit={addSource} className="hx-row" style={{ justifyContent: "flex-start", alignItems: "flex-end" }}>
+              <label className="hx-field" style={{ width: 150 }}><span>Kind</span>
+                <select className="hx-input" value={src.kind} onChange={(e) => setSrc({ ...src, kind: e.target.value })} required>
+                  <option value="">Choose</option>{sources.kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+                </select></label>
+              <label className="hx-field" style={{ width: 180 }}><span>Board token</span><input className="hx-input" value={src.token} onChange={(e) => setSrc({ ...src, token: e.target.value })} required /></label>
+              <label className="hx-field" style={{ width: 180 }}><span>Company</span><input className="hx-input" value={src.company} onChange={(e) => setSrc({ ...src, company: e.target.value })} /></label>
+              <button type="submit" className="hx-press hx-pill small" disabled={busy !== null || !src.kind || !src.token}>Add source</button>
+            </form>
+            <div className="hx-card plain" style={{ padding: "4px 16px", overflowX: "auto" }}>
+              {sources.sources.map((s) => (
+                <div key={s.id} className="hx-switch" style={{ alignItems: "center" }}>
+                  <div className="txt"><b>{s.company}</b><span className="hx-hint">{s.kind} &middot; {s.token} &middot; {s.jobs} open jobs{s.failCount ? ` · ${s.failCount} failures` : ""}</span></div>
+                  <button type="button" className="hx-press hx-pill quiet small" disabled={busy === s.id} onClick={() => toggle(s.id, !s.enabled)}>{s.enabled ? "Turn off" : "Turn on"}</button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {users && (
+          <section className="hx-stack" aria-labelledby="users-title">
+            <h2 id="users-title" className="hx-h2">Latest users ({users.length})</h2>
+            <div className="hx-card plain" style={{ padding: "4px 16px", overflowX: "auto" }}>
+              {users.map((u) => (
+                <div key={u.id} className="hx-switch" style={{ alignItems: "center" }}>
+                  <div className="txt"><b>{u.name}</b><span className="hx-hint">{u.email} &middot; {fmtDate(u.createdAt)} &middot; {u.plan ?? "no plan"} &middot; {u.matches} matches</span></div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
-    </Transition>
+
+      {markId && (
+        <ConfirmDialog title="Mark this niche as added?" body="The person is emailed that it is now open on Get Me Deployed. Only do this once the niche is live." confirmLabel="Mark added" busy={busy === "mark"} onConfirm={markAdded} onCancel={() => setMarkId(null)} />
+      )}
+    </AppFrame>
   );
 }

@@ -1,179 +1,255 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
-import { api, ALERTS_MAX, ALERTS_MIN, fmtDate, rupees } from "../api";
-import { useAuth } from "../auth";
+import { useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api, errorText, fmtDate, type Profile } from "../api";
 import { useAccount } from "../account";
-import Transition from "../components/Transition";
-import { Brand, Toggle } from "../components/ui";
+import { useAuth } from "../auth";
+import { AppFrame, ConfirmDialog, ErrorLine, useApp } from "../components/app";
 
-type Dialog = null | "got-job" | "stop" | "delete";
+type Dialog = null | "gotjob" | "cancel" | "delete" | "resume";
+type Theme = "system" | "light" | "dark";
+const THEME_KEY = "hirely-theme";
+
+function readTheme(): Theme {
+  try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; }
+}
+function applyTheme(t: Theme) {
+  try { if (t === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch { /* storage blocked: applies until reload */ }
+  if (t === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", t);
+}
+
+function Toggle({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="hx-press hx-toggle" onClick={() => onChange(!on)} />
+  );
+}
+
+function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="hx-switch">
+      <div className="txt"><b>{title}</b>{hint && <span className="hx-hint">{hint}</span>}</div>
+      {children}
+    </div>
+  );
+}
 
 export default function Settings() {
+  const nav = useNavigate();
   const { user, signOut } = useAuth();
   const { account, config, refresh } = useAccount();
-  const nav = useNavigate();
-  const { hash } = useLocation();
-  const [dialog, setDialog] = useState<Dialog>(hash === "#got-job" ? "got-job" : null);
-  const [busy, setBusy] = useState(false);
+  const { toast, say } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [payments, setPayments] = useState<{ id: string; amountPaise: number; status: string; at: string }[]>([]);
-  const p = account?.profile;
-  const sub = account?.subscription ?? null;
-  const [limit, setLimit] = useState(p?.maxAlertsPerDay ?? 5);
-  const [linking, setLinking] = useState(false);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [deleteText, setDeleteText] = useState("");
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  const [limit, setLimit] = useState<number | null>(null);
+  const [tgLink, setTgLink] = useState<{ url: string; expiresAt: string } | null>(null);
 
-  useEffect(() => { api.billing().then((b) => setPayments(b.payments)).catch(() => {}); }, [sub?.status, sub?.plan]);
-  useEffect(() => { if (p) setLimit(p.maxAlertsPerDay); }, [p?.maxAlertsPerDay]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!account || !config || !user) return null;
+  const p: Profile = account.profile;
+  const sub = account.subscription;
 
-  // After "Connect Telegram", check every few seconds until the user presses Start in Telegram (stops after 2 minutes).
-  useEffect(() => {
-    if (!linking) return;
-    if (p?.telegramConnected) { setLinking(false); return; }
-    const poll = setInterval(() => { void refresh(); }, 3000);
-    const stop = setTimeout(() => setLinking(false), 120_000);
-    return () => { clearInterval(poll); clearTimeout(stop); };
-  }, [linking, p?.telegramConnected, refresh]);
-
-  const run = async (fn: () => Promise<unknown>, after?: () => void) => {
-    setBusy(true); setError("");
-    try { await fn(); await refresh(); setDialog(null); after?.(); }
-    catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  };
-  const alerts = (b: Parameters<typeof api.alerts>[0]) => run(() => api.alerts(b));
-  /** Saves the daily limit when the slider is let go (not on every tick). */
-  const saveLimit = () => { if (p && limit !== p.maxAlertsPerDay) void alerts({ maxAlertsPerDay: limit }); };
-  const connectTelegram = async () => {
-    setError("");
+  const save = async (key: string, body: Parameters<typeof api.alerts>[0], msg: string) => {
+    setBusy(key); setError("");
     try {
-      const link = await api.telegramLink();
-      window.open(link.url, "_blank", "noopener,noreferrer");
-      setLinking(true);
-    } catch (e) { setError((e as Error).message); }
+      await api.alerts(body);
+      await refresh();
+      toast(msg);
+    } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   };
+
+  const commitLimit = async () => {
+    if (limit === null || limit === p.maxAlertsPerDay) return;
+    await save("limit", { maxAlertsPerDay: limit }, `Up to ${limit} instant alerts a day`);
+    setLimit(null);
+  };
+
+  const connectTelegram = async () => {
+    setBusy("tg"); setError("");
+    try { setTgLink(await api.telegramLink()); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const disconnectTelegram = async () => {
+    setBusy("tg"); setError("");
+    try { await api.telegramDisconnect(); await refresh(); setTgLink(null); toast("Telegram disconnected"); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+
+  const gotJob = async () => {
+    setBusy("gotjob"); setError("");
+    try {
+      await api.gotJob();
+      await refresh();
+      setDialog(null);
+      say("happy", "Congratulations. Alerts are off and renewal has stopped.");
+    } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const lookingAgain = async () => {
+    setBusy("again"); setError("");
+    try { await api.lookingAgain(); await refresh(); toast("Alerts are back on"); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const stopRenewal = async () => {
+    setBusy("cancel"); setError("");
+    try { await api.cancelRenewal(); await refresh(); setDialog(null); toast("Renewal is off. Access stays until the period ends."); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const removeResume = async () => {
+    setBusy("resume"); setError("");
+    try { await api.deleteResume(); await refresh(); setDialog(null); toast("Resume deleted"); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+  };
+  const deleteAccount = async () => {
+    setBusy("delete"); setError("");
+    try { await api.deleteAccount(); } catch (e) { setError(errorText(e)); setBusy(null); return; }
+    await signOut();
+    nav("/", { replace: true });
+  };
+  const doSignOut = async () => { await signOut(); nav("/", { replace: true }); };
 
   return (
-    <Transition>
-      <main className="page">
-        <header className="topbar"><Brand to="/dashboard" /><button className="btn soft sm" onClick={() => signOut().then(() => nav("/"))}>Sign out</button></header>
-        <h1 style={{ fontSize: "clamp(26px,5vw,36px)", marginBottom: 16 }}>Settings</h1>
-        <div role="alert" aria-live="polite" className="error">{!dialog && error}</div>
+    <AppFrame variant="wide">
+      <main className="hx-main" aria-labelledby="set-title">
+        <header><h1 id="set-title" className="hx-h1">Settings</h1></header>
+        <ErrorLine msg={error} />
 
-        <div className="stack">
-          <section className="card">
-            <div className="spread"><h3>What you are looking for</h3><Link to="/profile" className="btn soft sm">Edit</Link></div>
-            <div className="setting"><span className="muted">Roles</span><span style={{ textAlign: "right" }}>{p?.roles.join(", ") || "Not set"}</span></div>
-            <div className="setting"><span className="muted">Skills</span><span style={{ textAlign: "right" }}>{p?.skills.length ? `${p.skills.slice(0, 6).join(", ")}${p.skills.length > 6 ? ` +${p.skills.length - 6}` : ""}` : "Not set"}</span></div>
-            <div className="setting"><span className="muted">Cities</span><span style={{ textAlign: "right" }}>{p?.locations.join(", ") || "Anywhere in India"}{p?.remoteOk ? " · remote OK" : ""}</span></div>
-            <div className="setting"><span className="muted">Experience</span><span>{p?.experienceYears ?? 0} years</span></div>
-            <div className="setting">
-              <span className="muted">Resume</span>
-              <span className="row-gap">{p?.hasResume ? <>{p.resumeFilename} <button className="linkbtn small" onClick={() => run(() => api.deleteResume())}>Delete</button></> : "Not uploaded"}</span>
-            </div>
-          </section>
+        <section className="hx-card plain hx-stack" aria-labelledby="prof-title" style={{ gap: 12 }}>
+          <h2 id="prof-title" className="hx-h2">Profile</h2>
+          <div className="hx-dl">
+            <div><span>Name</span><span>{user.name}</span></div>
+            <div><span>Email</span><span>{user.email}</span></div>
+            <div><span>Roles</span><span>{p.roles.join(", ") || "Not set"}</span></div>
+            <div><span>Resume</span><span>{p.hasResume ? `${p.resumeFilename ?? "Uploaded"}, ${fmtDate(p.resumeUploadedAt)}` : "No resume"}</span></div>
+          </div>
+          <p className="hx-hint">Your name comes from how you signed in. To change your answers, open the profile editor.</p>
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <Link className="hx-press hx-pill small" to="/welcome?review=1">Edit my answers</Link>
+            {p.hasResume && <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog("resume")}>Delete my resume</button>}
+          </div>
+        </section>
 
-          <section className="card">
-            <h3>Alerts</h3>
-            <div className="setting"><div><b>Pause all alerts</b><p className="muted small">Going on holiday or busy with interviews? Your plan keeps running.</p></div><Toggle label="Pause all alerts" on={!!p?.alertsPaused} onChange={(v) => alerts({ paused: v })} /></div>
-            <div className="setting setting-stack">
-              <div><b>Daily limit</b><p className="muted small">The most instant alerts you get in one India day: {ALERTS_MIN} to {ALERTS_MAX}. A job counts once, whichever channel it goes to. The 9 AM summary is separate.</p></div>
-              <div className="limit">
-                <input type="range" min={ALERTS_MIN} max={ALERTS_MAX} step={1} value={limit} aria-label="Instant alerts per day"
-                  aria-valuemin={ALERTS_MIN} aria-valuemax={ALERTS_MAX} aria-valuenow={limit} aria-valuetext={`${limit} a day`}
-                  onChange={(e) => setLimit(Number(e.target.value))} onPointerUp={saveLimit} onKeyUp={saveLimit} onBlur={saveLimit} />
-                <output className="limit-value">{limit} a day</output>
-              </div>
-            </div>
-            <div className="setting"><div><b>Email: instant alerts</b><p className="muted small">{user?.email}. A message as soon as a strong match appears.</p></div><Toggle label="Email instant alerts" on={!!p?.emailInstant} onChange={(v) => alerts({ emailInstant: v })} /></div>
-            <div className="setting"><div><b>Email: morning summary</b><p className="muted small">One email at 9 AM with yesterday's best matches.</p></div><Toggle label="Email morning summary" on={!!p?.emailDigest} onChange={(v) => alerts({ emailDigest: v })} /></div>
-            {config?.telegram.enabled && (
-              <div className="setting">
-                <div>
-                  <b>Telegram</b>
-                  <p className="muted small">{p?.telegramConnected ? "Connected. Alerts arrive here as Telegram messages." : "Free. Get alerts as Telegram messages."}</p>
-                  {linking && !p?.telegramConnected && <p className="live-note">Open Telegram and press Start. This page updates when it is connected.</p>}
-                </div>
-                <div className="row-gap">
-                  {p?.telegramConnected ? (
-                    <>
-                      <Toggle label="Telegram alerts" on={!!p?.telegramAlerts} onChange={(v) => alerts({ telegramAlerts: v })} />
-                      <button className="btn soft sm" disabled={busy} onClick={() => run(() => api.telegramDisconnect())}>Disconnect</button>
-                    </>
-                  ) : (
-                    <button className="btn sm" disabled={busy} onClick={() => void connectTelegram()}>Connect Telegram</button>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="setting">
-              <div>
-                <b>WhatsApp</b>
-                <p className="muted small">{p?.phone ? `+${p.phone.slice(0, 2)} ${p.phone.slice(2)}` : "No number saved. Add one in your profile."}{config && !config.whatsapp ? " · starting soon" : ""}</p>
-                <p className="muted small">A summary every morning at 9 AM{sub?.plan === "pro" ? ", plus instant alerts on Pro (up to 5 a day)" : ""}.</p>
-              </div>
-              <Toggle label="WhatsApp alerts" on={!!p?.whatsappOptIn} onChange={(v) => (p?.phone ? alerts({ whatsappOptIn: v }) : nav("/profile"))} />
-            </div>
-          </section>
+        <section className="hx-card plain" aria-labelledby="alerts-title">
+          <h2 id="alerts-title" className="hx-h2" style={{ marginBottom: 4 }}>Alerts</h2>
+          <Row title="Pause all alerts" hint="Matches still appear on your dashboard.">
+            <Toggle on={p.alertsPaused} label="Pause all alerts" disabled={busy !== null} onChange={(v) => save("paused", { paused: v }, v ? "Alerts paused" : "Alerts on")} />
+          </Row>
+          <Row title="Instant email alerts" hint="New matches are bundled, at most one email every 2 hours.">
+            <Toggle on={p.emailInstant} label="Instant email alerts" disabled={busy !== null} onChange={(v) => save("email", { emailInstant: v }, v ? "Email alerts on" : "Email alerts off")} />
+          </Row>
+          <Row title="Morning summary email" hint="Sent at 9 AM in your time zone.">
+            <Toggle on={p.emailDigest} label="Morning summary email" disabled={busy !== null} onChange={(v) => save("digest", { emailDigest: v }, v ? "Summary on" : "Summary off")} />
+          </Row>
+          {config.telegram.enabled && p.telegramConnected && (
+            <Row title="Telegram alerts" hint={`Sent by ${config.telegram.botUsername ? "@" + config.telegram.botUsername : "our bot"}.`}>
+              <Toggle on={p.telegramAlerts} label="Telegram alerts" disabled={busy !== null} onChange={(v) => save("tgalerts", { telegramAlerts: v }, v ? "Telegram on" : "Telegram off")} />
+            </Row>
+          )}
+          <div className="hx-switch" style={{ display: "grid", gap: 10 }}>
+            <div className="txt"><b>Instant alerts per day</b><span className="hx-hint">Between 1 and 10. Currently {limit ?? p.maxAlertsPerDay}.</span></div>
+            <input className="hx-range" type="range" min={1} max={10} step={1} aria-label="Instant alerts per day" value={limit ?? p.maxAlertsPerDay}
+              disabled={busy !== null}
+              onChange={(e) => setLimit(Number(e.target.value))}
+              onPointerUp={commitLimit} onKeyUp={(e) => { if (e.key.startsWith("Arrow")) void commitLimit(); }} onBlur={commitLimit} />
+          </div>
+        </section>
 
-          <section className="card" id="billing">
-            <div className="spread"><h3>Plan and billing</h3><Link to="/plans" className="btn soft sm">{sub ? "Change plan" : "Choose a plan"}</Link></div>
-            {sub ? (
+        {config.telegram.enabled && (
+          <section className="hx-card plain hx-stack" aria-labelledby="tg-title" style={{ gap: 10 }}>
+            <h2 id="tg-title" className="hx-h2">Telegram</h2>
+            {p.telegramConnected ? (
+              <div className="hx-row"><span className="hx-badge">Connected</span><button type="button" className="hx-press hx-pill quiet small" disabled={busy !== null} onClick={disconnectTelegram}>Disconnect</button></div>
+            ) : (
               <>
-                <div className="setting"><span className="muted">Plan</span><b>{sub.planName} · {rupees(config?.plans.find((x) => x.id === sub.plan)?.pricePaise ?? 0)} a month</b></div>
-                <div className="setting"><span className="muted">{sub.autoRenews ? "Next payment" : "Access until"}</span><span>{fmtDate(sub.periodEnd)}{!sub.autoRenews && " · will not renew"}</span></div>
-                {sub.autoRenews && (
-                  <div className="setting"><div><b>Automatic renewal is on</b><p className="muted small">Turn it off any time. You keep your alerts until {fmtDate(sub.periodEnd)}. Nothing is refunded and nothing more is charged.</p></div><button className="btn danger sm" onClick={() => setDialog("stop")}>Stop renewal</button></div>
+                <p className="hx-sub">Get alerts in Telegram too. Tap the link, press Start in the bot, then come back here.</p>
+                {!tgLink ? (
+                  <div><button type="button" className={`hx-press hx-pill small ${busy === "tg" ? "is-busy" : ""}`} disabled={busy !== null} onClick={connectTelegram}>Connect Telegram</button></div>
+                ) : (
+                  <div className="hx-stack" style={{ gap: 8 }}>
+                    <a className="hx-press hx-pill small" href={tgLink.url} target="_blank" rel="noreferrer" style={{ width: "fit-content" }}>Open the bot</a>
+                    <p className="hx-hint">The link works for 30 minutes. After you press Start, refresh.</p>
+                    <div><button type="button" className="hx-press hx-pill quiet small" onClick={() => void refresh()}>I pressed Start, refresh</button></div>
+                  </div>
                 )}
               </>
-            ) : <p className="muted" style={{ marginTop: 8 }}>You are not on a plan.</p>}
-            {payments.length > 0 && (
-              <div className="scroll-x" style={{ marginTop: 10 }}>
-                <table className="tbl"><thead><tr><th>Date</th><th>Amount</th><th>Payment ID</th></tr></thead>
-                  <tbody>{payments.map((x) => <tr key={x.id}><td>{fmtDate(x.at)}</td><td>{rupees(x.amountPaise)}</td><td className="muted">{x.id}</td></tr>)}</tbody></table>
-              </div>
             )}
           </section>
+        )}
 
-          <section className="card" id="got-job" style={{ borderColor: "var(--green)" }}>
-            {p?.gotJobAt ? (
-              <div className="spread"><div><h3>Congratulations on the new job 🎉</h3><p className="muted">Renewal is off and alerts are stopped since {fmtDate(p.gotJobAt)}.</p></div><button className="btn soft sm" disabled={busy} onClick={() => run(() => api.lookingAgain())}>I am looking again</button></div>
-            ) : (
-              <div className="spread"><div><h3>Got a job?</h3><p className="muted">Tell us. We stop your next payment and your alerts, so you do not pay for a month you do not need.</p></div><button className="btn green" onClick={() => setDialog("got-job")}>I got a job</button></div>
-            )}
-          </section>
+        <section className="hx-card plain" aria-labelledby="promo-title">
+          <h2 id="promo-title" className="hx-h2" style={{ marginBottom: 4 }}>Offers</h2>
+          <Row title="Send me occasional offers" hint="Off unless you turn it on. At most one email a week, and you can stop at any time.">
+            <Toggle on={p.promosOptIn} label="Send me occasional offers" disabled={busy !== null} onChange={(v) => save("promo", { promosOptIn: v }, v ? "Offers on" : "Offers off")} />
+          </Row>
+        </section>
 
-          {config?.business.supportUpi && (
-            <p className="small muted">Hirely runs at cost. If it helped you and you would like to support more tools like it, you can send any amount to UPI <b>{config.business.supportUpi}</b>. Thank you.</p>
+        <section className="hx-card plain hx-stack" aria-labelledby="bill-title" style={{ gap: 12 }}>
+          <h2 id="bill-title" className="hx-h2">Plan and billing</h2>
+          {sub ? (
+            <div className="hx-dl">
+              <div><span>Plan</span><span>{sub.planName}</span></div>
+              <div><span>{sub.autoRenews ? "Renews" : "Access until"}</span><span>{fmtDate(sub.periodEnd)}</span></div>
+              <div><span>Renewal</span><span>{sub.cancelAtPeriodEnd ? "Off" : sub.autoRenews ? "On" : "Not automatic"}</span></div>
+            </div>
+          ) : <p className="hx-sub">No plan yet.</p>}
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <Link className="hx-press hx-pill quiet small" to="/plans">Plans and payment</Link>
+            {sub?.autoRenews && !sub.cancelAtPeriodEnd && <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog("cancel")} disabled={busy !== null}>Stop renewal</button>}
+          </div>
+          <p className="hx-hint">Refunds: <Link className="hx-link" to="/refunds">see the policy</Link>. Billing questions: {config.supportEmail || "our support email"}.</p>
+        </section>
+
+        <section className="hx-card plain hx-stack" aria-labelledby="job-title" style={{ gap: 12 }}>
+          <h2 id="job-title" className="hx-h2">{p.gotJobAt ? "You are not looking right now" : "Got a job?"}</h2>
+          {p.gotJobAt ? (
+            <>
+              <p className="hx-sub">Alerts stopped on {fmtDate(p.gotJobAt)}. Congratulations. You can start them again any time.</p>
+              <div><button type="button" className={`hx-press hx-pill quiet small ${busy === "again" ? "is-busy" : ""}`} disabled={busy !== null} onClick={lookingAgain}>I am looking again</button></div>
+            </>
+          ) : (
+            <>
+              <p className="hx-sub">Tap this and we stop alerts and your next payment straight away. Nothing is refunded and nothing more is charged.</p>
+              <div><button type="button" className="hx-press hx-pill quiet small" disabled={busy !== null} onClick={() => setDialog("gotjob")}>I got a job</button></div>
+            </>
           )}
+        </section>
 
-          <section className="card flat">
-            <h3>Your data</h3>
-            <p className="muted" style={{ margin: "6px 0 12px" }}>Deleting your account removes your name, email, profile, resume text, matches and history from our systems. We keep payment records (amount, date and payment ID only, with no name or contact details) because tax law requires it.</p>
-            <div className="row-gap"><a className="btn soft sm" href="/api/account/export" download>Download my data</a><button className="btn danger sm" onClick={() => setDialog("delete")}>Delete my account</button><Link to="/privacy" className="link small">Privacy policy</Link><Link to="/contact" className="link small">Contact us</Link></div>
-          </section>
-        </div>
+        <section className="hx-card plain hx-stack" aria-labelledby="data-title" style={{ gap: 12 }}>
+          <h2 id="data-title" className="hx-h2">Your data</h2>
+          <p className="hx-sub">Download everything we hold about you as one JSON file.</p>
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <a className="hx-press hx-pill quiet small" href={api.exportUrl} download="hirely-my-data.json">Download my data</a>
+            <button type="button" className="hx-press hx-pill danger small" onClick={() => setDialog("delete")} disabled={busy !== null}>Delete my account</button>
+          </div>
+        </section>
 
-        <AnimatePresence>
-          {dialog && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => !busy && setDialog(null)}
-              style={{ position: "fixed", inset: 0, background: "rgba(15,39,66,0.45)", zIndex: 80, display: "grid", placeItems: "center", padding: 16 }}>
-              <motion.div role="dialog" aria-modal="true" className="card" style={{ maxWidth: 440, width: "100%" }} initial={{ y: 30, scale: 0.96 }} animate={{ y: 0, scale: 1 }} exit={{ y: 20, opacity: 0 }} onClick={(e) => e.stopPropagation()}>
-                {dialog === "got-job" && <><h2>That is great news.</h2><p className="muted" style={{ margin: "8px 0 16px" }}>We will turn off your renewal and stop your alerts now. {sub ? `Your plan stays visible until ${fmtDate(sub.periodEnd)}; nothing more will be charged.` : ""} If plans change, you can switch back on with one tap.</p></>}
-                {dialog === "stop" && <><h2>Stop automatic renewal?</h2><p className="muted" style={{ margin: "8px 0 16px" }}>You will not be charged again. Your alerts continue until {fmtDate(sub?.periodEnd)}. The current month is not refunded.</p></>}
-                {dialog === "delete" && <><h2>Delete your account?</h2><p className="muted" style={{ margin: "8px 0 16px" }}>This removes your profile, resume text and matches for good and stops any renewal. The current month is not refunded. This cannot be undone.</p></>}
-                <div role="alert" className="error">{error}</div>
-                <div className="row-gap" style={{ justifyContent: "flex-end" }}>
-                  <button className="btn soft sm" disabled={busy} onClick={() => setDialog(null)}>Go back</button>
-                  {dialog === "got-job" && <button className="btn green sm" disabled={busy} onClick={() => run(() => api.gotJob())}>{busy ? "Saving…" : "Yes, I got a job"}</button>}
-                  {dialog === "stop" && <button className="btn danger sm" disabled={busy} onClick={() => run(() => api.cancel("user_stopped"))}>{busy ? "Stopping…" : "Stop renewal"}</button>}
-                  {dialog === "delete" && <button className="btn danger sm" disabled={busy} onClick={() => run(() => api.deleteAccount(), () => { void signOut(); nav("/"); })}>{busy ? "Deleting…" : "Delete everything"}</button>}
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <section className="hx-card plain hx-stack" aria-labelledby="theme-title" style={{ gap: 12 }}>
+          <h2 id="theme-title" className="hx-h2">Appearance</h2>
+          <div className="hx-seg" role="radiogroup" aria-label="Theme" style={{ margin: 0, maxWidth: 360 }}>
+            {(["system", "light", "dark"] as Theme[]).map((t) => (
+              <button key={t} type="button" className="hx-press" role="radio" aria-checked={theme === t} aria-pressed={theme === t}
+                onClick={() => { setTheme(t); applyTheme(t); }}>{t === "system" ? "Device" : t === "light" ? "Light" : "Dark"}</button>
+            ))}
+          </div>
+        </section>
+
+        <div><button type="button" className="hx-press hx-pill quiet" onClick={doSignOut}>Sign out</button></div>
+        <p className="hx-hint">Support: {config.supportEmail || "see the contact page"}. <Link className="hx-link" to="/contact">Contact</Link></p>
       </main>
-    </Transition>
+
+      {dialog === "gotjob" && <ConfirmDialog title="Stop alerts and renewal?" body="Alerts stop now and your next payment is cancelled. Nothing is refunded." confirmLabel="Yes, I got a job" busy={busy === "gotjob"} onConfirm={gotJob} onCancel={() => setDialog(null)} />}
+      {dialog === "cancel" && <ConfirmDialog title="Stop renewal?" body={`You keep your plan until ${fmtDate(sub?.periodEnd)}. After that nothing more is charged.`} confirmLabel="Stop renewal" danger busy={busy === "cancel"} onConfirm={stopRenewal} onCancel={() => setDialog(null)} />}
+      {dialog === "resume" && <ConfirmDialog title="Delete your resume?" body="We delete the resume text, your tailored resumes and your Build Score history. Your answers stay." confirmLabel="Delete resume" danger busy={busy === "resume"} onConfirm={removeResume} onCancel={() => setDialog(null)} />}
+      {dialog === "delete" && (
+        <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && busy !== "delete") setDialog(null); }}>
+          <div className="hx-dialog" role="dialog" aria-modal="true" aria-labelledby="del-title">
+            <h2 id="del-title" className="hx-h2">Delete your account?</h2>
+            <p className="hx-sub">This deletes your profile, resume, matches and history, and ends your plan. It cannot be undone. Payment records keep only the plan, amount, date and payment ID, as the law requires.</p>
+            <label className="hx-field"><span>Type DELETE to confirm</span><input className="hx-input" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" /></label>
+            <div className="hx-row" style={{ justifyContent: "flex-end" }}>
+              <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog(null)} disabled={busy === "delete"}>Keep my account</button>
+              <button type="button" className={`hx-press hx-pill danger small ${busy === "delete" ? "is-busy" : ""}`} disabled={deleteText !== "DELETE" || busy === "delete"} onClick={deleteAccount}>Delete my account</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppFrame>
   );
 }

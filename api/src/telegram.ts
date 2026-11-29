@@ -117,15 +117,15 @@ export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fe
           : undefined;
         if (link) {
           await db.query("update profiles set telegram_chat_id = $2, telegram_connected_at = now(), telegram_alerts = true where user_id = $1", [link.user_id, chat]);
-          await reply(chat, "Connected. Hirely alerts will arrive here.");
+          await reply(chat, "Connected. Get Me Deployed alerts will arrive here.");
         } else {
           await reply(chat, token
-            ? "That link has expired. Open Hirely Settings and tap Connect Telegram again."
-            : "To get Hirely alerts here, open Hirely Settings and tap Connect Telegram.");
+            ? "That link has expired. Open Get Me Deployed Settings and tap Connect Telegram again."
+            : "To get Get Me Deployed alerts here, open Get Me Deployed Settings and tap Connect Telegram.");
         }
       } else {
         await db.query("update profiles set telegram_chat_id = null, telegram_connected_at = null where telegram_chat_id = $1", [chat]);
-        await reply(chat, "Telegram alerts are off. You can connect again any time from Hirely Settings.");
+        await reply(chat, "Telegram alerts are off. You can connect again any time from Get Me Deployed Settings.");
       }
       return 200;
     },

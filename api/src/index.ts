@@ -68,7 +68,7 @@ const app = createApp({
 });
 
 const server = app.listen(cfg.port, "127.0.0.1", () => {
-  console.log(`Hirely API listening on http://localhost:${cfg.port}`);
+  console.log(`Get Me Deployed API listening on http://localhost:${cfg.port}`);
   console.log(`  payments: ${cfg.billingMode} | telegram: ${cfg.telegram ? "on" : "off"} | ai: ${cfg.llm ? cfg.llm.model : "off"} | email: ${mailer.enabled ? "on" : "off"} | google: ${cfg.googleClientId ? "on" : "off"}`);
 });
 pipeline.start();

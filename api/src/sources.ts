@@ -23,7 +23,7 @@ export type RawJob = {
 
 export type SourceRow = { id: string; kind: string; token: string; company: string };
 
-const UA = "HirelyJobAlerts/1.0 (job alert service; public job APIs only)";
+const UA = "GetMeDeployedJobAlerts/1.0 (job alert service; public job APIs only)";
 
 async function getJson<T>(url: string, timeoutMs = 25_000): Promise<T> {
   const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });

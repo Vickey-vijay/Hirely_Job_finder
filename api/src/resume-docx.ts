@@ -71,7 +71,7 @@ export async function buildResumeDocx(text: string): Promise<Buffer> {
   }
 
   const doc = new Document({
-    creator: "Hirely",
+    creator: "Get Me Deployed",
     title: `Resume - ${name}`,
     sections: [{ properties: { page: { margin: { top: 1000, bottom: 1000, left: 1100, right: 1100 } } }, children }],
   });

@@ -263,8 +263,8 @@ export function mountRelaunch(app: Express, deps: ProductDeps, g: Guards, c: Rel
     let emailed = false;
     if (mailer.enabled) {
       try {
-        await mailer.send(row.email, `Good news: ${row.niche} is now open on Hirely`,
-          `Hi ${row.name.split(/\s+/)[0] || "there"},\n\nWe have added ${row.niche} to Hirely. Your matches for it will appear on your dashboard.\n\nOpen your dashboard: ${cfg.appUrl}/dashboard`);
+        await mailer.send(row.email, `Good news: ${row.niche} is now open on Get Me Deployed`,
+          `Hi ${row.name.split(/\s+/)[0] || "there"},\n\nWe have added ${row.niche} to Get Me Deployed. Your matches for it will appear on your dashboard.\n\nOpen your dashboard: ${cfg.appUrl}/dashboard`);
         emailed = true;
       } catch (e) { console.error("niche added email failed:", (e as Error).message); }
     }

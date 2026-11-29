@@ -1,176 +1,373 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
-import { api, type Guess } from "../api";
-import { useAuth } from "../auth";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { api, errorText, type IntakeView, type Option, type Preview, type Question, type ResumeGuess } from "../api";
 import { useAccount } from "../account";
-import Transition from "../components/Transition";
-import { Brand, TagInput } from "../components/ui";
+import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
+import Pet from "../design/Pet";
 
-const STEPS = ["Resume", "Roles", "Skills & place", "Alerts"];
+type Stage = "resume" | "chat" | "summary" | "preview";
 
-type Form = { name: string; headline: string; domain: string; roles: string[]; skills: string[]; locations: string[]; remoteOk: boolean; experienceYears: string; phone: string; whatsappOptIn: boolean };
+const yesNo = (v: unknown) => (v === true ? "Yes" : v === false ? "No" : "");
+/** Human text for a saved answer. */
+function show(q: { kind: Question["kind"]; options: Option[] | null }, v: unknown): string {
+  if (v === null || v === undefined || v === "") return "Not set";
+  if (q.kind === "bool") return yesNo(v);
+  const label = (x: unknown) => q.options?.find((o) => o.value === x)?.label ?? String(x);
+  if (Array.isArray(v)) return v.length ? v.map(label).join(", ") : "Not set";
+  return label(v);
+}
 
-/** Four short steps that collect what we need to match jobs. Also used later to edit the profile. */
-export default function Onboarding({ edit = false }: { edit?: boolean }) {
-  const { user } = useAuth();
-  const { config, account, refresh } = useAccount();
+export default function Onboarding() {
   const nav = useNavigate();
-  const [step, setStep] = useState(0);
-  const [dir, setDir] = useState(1);
-  const [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
+  const review = params.get("review") === "1";
+  const { account, refresh } = useAccount();
+  const { say, toast } = useApp();
+  const [view, setView] = useState<IntakeView | null>(null);
+  const [stage, setStage] = useState<Stage | null>(null);
+  const [editing, setEditing] = useState<string | null>(null); // key of an answer being changed
+  const [backTo, setBackTo] = useState<Stage | null>(null);
   const [error, setError] = useState("");
-  const [resumeNote, setResumeNote] = useState("");
-  const [over, setOver] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState<Form>({ name: user?.name ?? "", headline: "", domain: "", roles: [], skills: [], locations: [], remoteOk: true, experienceYears: "", phone: "", whatsappOptIn: false });
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [busy, setBusy] = useState(false);
+  const [guess, setGuess] = useState<ResumeGuess | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [niche, setNiche] = useState<string>("");
+  const [summary, setSummary] = useState<{ key: string; label: string; value: unknown }[]>([]);
+  const started = useRef(false);
 
-  // Load what is already saved (edit mode, or someone returning half-way).
-  const loaded = useRef(false);
+  const load = async () => {
+    const v = await api.intake();
+    setView(v);
+    return v;
+  };
+
   useEffect(() => {
-    const p = account?.profile;
-    if (!p || loaded.current) return;
-    loaded.current = true;
-    setF((x) => ({
-      ...x, headline: p.headline, domain: p.domain, roles: p.roles, skills: p.skills, locations: p.locations, remoteOk: p.remoteOk,
-      experienceYears: p.onboardedAt ? String(p.experienceYears) : "", phone: p.phone ? p.phone.slice(2) : "", whatsappOptIn: p.whatsappOptIn,
-    }));
-    if (p.resumeFilename) setResumeNote(`Using ${p.resumeFilename}`);
-  }, [account]);
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      try {
+        const v = await load();
+        const hasResume = !!account?.profile.hasResume;
+        const answered = v.progress.answered > 0;
+        if (review && v.complete) setStage("summary");
+        else if (!hasResume && !answered) setStage("resume");
+        else if (v.complete) setStage("summary");
+        else setStage("chat");
+      } catch (e) { setError(errorText(e)); }
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const maxRoles = account?.subscription ? config?.plans.find((p) => p.id === account.subscription!.plan)?.maxRoles ?? 5 : 5;
-  const domain = useMemo(() => config?.domains.find((d) => d.name === f.domain), [config, f.domain]);
-  const roleIdeas = domain?.roles ?? config?.domains.flatMap((d) => d.roles) ?? [];
-  const skillIdeas = domain?.skills ?? config?.domains.flatMap((d) => d.skills) ?? [];
+  useEffect(() => {
+    if (stage === "summary") void api.intakeSummary().then((s) => setSummary(s.items)).catch(() => setSummary([]));
+    if (stage === "preview") void loadPreview();
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = (n: number) => { setError(""); setDir(n > step ? 1 : -1); setStep(n); };
-
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    setBusy(true); setError(""); setResumeNote("Reading your resume…");
+  const loadPreview = async () => {
     try {
-      const { guess, usedAi } = await api.uploadResume(file);
-      applyGuess(guess);
-      setResumeNote(`Read ${file.name}. We filled in what we found${usedAi ? "" : " using keyword matching"}; please check the next steps.`);
-      await refresh();
-    } catch (e) { setResumeNote(""); setError((e as Error).message); }
-    finally { setBusy(false); }
-  };
-  const applyGuess = (g: Guess) => setF((x) => ({
-    ...x,
-    headline: x.headline || g.headline,
-    roles: x.roles.length ? x.roles : g.roles.slice(0, maxRoles),
-    skills: [...new Set([...x.skills, ...g.skills])].slice(0, 40),
-    locations: x.locations.length ? x.locations : g.locations,
-    experienceYears: x.experienceYears || (g.experienceYears ? String(g.experienceYears) : ""),
-    domain: x.domain || config?.domains.find((d) => d.roles.some((r) => g.roles.includes(r)))?.name || "",
-  }));
-  const onDrop = (e: DragEvent) => { e.preventDefault(); setOver(false); void onFile(e.dataTransfer.files[0]); };
-
-  const next = () => {
-    if (step === 1 && !f.roles.length) { setError("Add at least one job role you want."); return; }
-    if (step === 1 && (f.experienceYears === "" || Number(f.experienceYears) < 0)) { setError("Enter your years of experience. Use 0 if you are a fresher."); return; }
-    go(step + 1);
+      const p = await api.preview();
+      setPreview(p);
+      if (!p.covered) {
+        // A new niche never blocks. Ask for it, once per role that has no open jobs yet.
+        const missing = p.roles.filter((r) => r.count === 0).map((r) => r.role);
+        const list = missing.length ? missing : (view?.questions.find((q) => q.key === "roles")?.value as string[] | undefined) ?? [];
+        if (list[0]) {
+          setNiche(list[0]);
+          const r = await api.requestNiche(list[0]).catch(() => null);
+          if (r) say("think", r.message);
+        }
+      } else {
+        say("cheer", `I found ${p.count} open ${p.count === 1 ? "job" : "jobs"} that fit. Let's keep watching.`);
+      }
+    } catch (e) { setError(errorText(e)); }
   };
 
-  const save = async () => {
-    if (f.whatsappOptIn && !f.phone.trim()) { setError("Enter your WhatsApp number, or switch WhatsApp alerts off."); return; }
+  const current: Question | null = useMemo(() => {
+    if (!view) return null;
+    if (editing) return view.questions.find((q) => q.key === editing) ?? null;
+    return view.next;
+  }, [view, editing]);
+
+  /** The answered questions shown above the current one, as a transcript. */
+  const transcript = useMemo(() => (view ? view.questions.filter((q) => q.answered && !q.contradiction) : []), [view]);
+
+  const finishAnswer = async (key: string, value: unknown) => {
     setBusy(true); setError("");
     try {
-      await api.saveProfile({ ...f, experienceYears: Number(f.experienceYears || 0), phone: f.phone.trim() || null });
+      const r = await api.answer(key, value);
+      const v = await load();
       await refresh();
-      nav(edit ? "/settings" : account?.subscription ? "/dashboard" : "/plans");
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+      if (editing) {
+        setEditing(null);
+        setStage(backTo ?? "summary");
+        setBackTo(null);
+        toast("Saved");
+        return;
+      }
+      if (r.complete || v.complete) {
+        say("happy", "Thank you. Now let's check the summary together.");
+        setStage("summary");
+      } else say("think");
+    } catch (e) {
+      setError(errorText(e));
+    } finally { setBusy(false); }
+  };
+
+  const goBack = () => {
+    if (!view || !current) return;
+    const idx = view.questions.findIndex((q) => q.key === current.key);
+    const prev = [...view.questions.slice(0, Math.max(idx, 0))].reverse().find((q) => q.answered);
+    if (prev) { setEditing(prev.key); setStage("chat"); setError(""); }
+  };
+
+  const editFromSummary = (key: string) => {
+    setBackTo("summary");
+    setEditing(key);
+    setStage("chat");
+    setError("");
+  };
+
+  if (!account || (!view && !error)) return <AppFrame variant="wide"><Loading label="Getting your questions ready" /></AppFrame>;
+
+  const progress = view?.progress ?? { answered: 0, total: 0 };
+  const n = Math.min(progress.answered + 1, Math.max(progress.total, 1));
+
+  return (
+    <AppFrame variant="wide">
+      <main className="hx-main narrow" id="main" aria-labelledby="onb-title">
+        <header>
+          <h1 id="onb-title" className="hx-h1">{stage === "resume" ? "Start with your resume" : stage === "summary" ? "Check your details" : stage === "preview" ? "Your first look" : "A few quick questions"}</h1>
+          {stage === "chat" && progress.total > 0 && <span className="hx-badge">Question {n} of {progress.total}</span>}
+        </header>
+        {stage === "chat" && progress.total > 0 && (
+          <div className="hx-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.answered}><span style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></div>
+        )}
+
+        {stage === "resume" && <ResumeStep guess={guess} setGuess={setGuess} onDone={async () => { await refresh(); const v = await load(); setStage(v.complete ? "summary" : "chat"); }} />}
+
+        {stage === "chat" && current && (
+          <section className="hx-chat" aria-live="polite">
+            {transcript.map((q) => (
+              <div key={q.key} className="hx-stack" style={{ gap: 8 }}>
+                <div className="hx-speaker"><div className="hx-bubble bot">{q.prompt}</div></div>
+                <div className="hx-bubble me">{show(q, q.value)}</div>
+              </div>
+            ))}
+            <QuestionInput key={current.key} q={current} busy={busy} onAnswer={(v) => finishAnswer(current.key, v)} onBack={editing ? undefined : goBack} canBack={!!view && view.questions.findIndex((q) => q.key === current.key) > 0} onCancelEdit={editing ? () => { setEditing(null); setStage(backTo ?? "summary"); setBackTo(null); } : undefined} />
+            <ErrorLine msg={error} />
+          </section>
+        )}
+
+        {stage === "summary" && (
+          <section className="hx-stack" aria-label="Your answers">
+            <div className="hx-speaker"><Pet inline mood="cheer" /><div className="hx-bubble bot">Here is what I have. Edit anything that is wrong.</div></div>
+            <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
+              {summary.map((s) => {
+                const q = view?.questions.find((x) => x.key === s.key);
+                return (
+                  <div key={s.key}>
+                    <span>{s.label}</span>
+                    <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                      {q ? show(q, s.value) : String(s.value)}
+                      <button type="button" className="hx-press hx-link" onClick={() => editFromSummary(s.key)} aria-label={`Edit ${s.label}`}>Edit</button>
+                    </span>
+                  </div>
+                );
+              })}
+              {!summary.length && <div><span>Loading</span><span /></div>}
+            </div>
+            <ErrorLine msg={error} />
+            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+              <button type="button" className="hx-press hx-pill" onClick={() => setStage("preview")} disabled={!view?.complete}>Looks right</button>
+              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/dashboard")}>Skip to my jobs</button>
+            </div>
+          </section>
+        )}
+
+        {stage === "preview" && (
+          <section className="hx-stack">
+            {!preview && <Loading label="Looking at open jobs" />}
+            {preview && preview.covered && (
+              <div className="hx-notice ok">
+                <b>{preview.count} open {preview.count === 1 ? "job" : "jobs"} fit this profile right now</b>
+                {preview.strong > 0 && <>, {preview.strong} of them scored 7 or more</>}. Turn on alerts with a plan, or look at them first.
+              </div>
+            )}
+            {preview && !preview.covered && (
+              <div className="hx-notice warn">
+                <b>{niche ? `${niche} is a new niche for us.` : "This is a new niche for us."}</b> We are working to add it within 24 hours.
+                We will email you when it is added. You can still carry on.
+              </div>
+            )}
+            {preview && preview.examples.length > 0 && (
+              <div className="hx-stack">
+                {preview.examples.map((ex) => (
+                  <div key={ex.title + ex.company} className="hx-card plain">
+                    <b className="hx-h2" style={{ fontSize: 15 }}>{ex.title}</b>
+                    <p className="hx-sub">{ex.company}{ex.location ? `, ${ex.location}` : ""} &middot; {ex.score}/10</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+              <button type="button" className="hx-press hx-pill" onClick={() => nav("/dashboard")}>Go to my jobs</button>
+              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/plans")}>Choose a plan</button>
+            </div>
+          </section>
+        )}
+      </main>
+    </AppFrame>
+  );
+}
+
+function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; setGuess: (g: ResumeGuess) => void; onDone: () => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { say } = useApp();
+
+  const upload = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!file) return;
+    setBusy(true); setError("");
+    try {
+      const r = await api.uploadResume(file);
+      setGuess(r.guess);
+      say("cheer", "Got it. I read your resume. Check what I found.");
+    } catch (err) {
+      setError(errorText(err));
+    } finally { setBusy(false); }
   };
 
   return (
-    <Transition>
-      <main className="page" style={{ maxWidth: 640 }}>
-        <header className="topbar" style={{ paddingBottom: 16 }}>
-          <Brand to={edit ? "/settings" : "/"} />
-          <span className="muted small">Step {step + 1} of {STEPS.length}: {STEPS[step]}</span>
-        </header>
-        <div className="progress" aria-hidden><motion.div animate={{ width: `${((step + 1) / STEPS.length) * 100}%` }} transition={{ duration: 0.5 }} /></div>
+    <section className="hx-stack">
+      <div className="hx-speaker"><Pet inline mood="idle" /><div className="hx-bubble bot">Upload your resume and I will read it for your roles, skills and places. You can skip this and answer questions instead.</div></div>
+      {!guess && (
+        <form onSubmit={upload} className="hx-stack">
+          <label className="hx-field">
+            <span>Resume (PDF, DOCX or TXT, up to 5 MB)</span>
+            <input className="hx-input" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(""); }} />
+          </label>
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={!file || busy}>
+              {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Reading" : "Upload and read"}
+            </button>
+            <button type="button" className="hx-press hx-pill quiet" onClick={() => void onDone()}>Skip for now</button>
+          </div>
+          <ErrorLine msg={error} />
+        </form>
+      )}
+      {guess && (
+        <div className="hx-stack">
+          <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
+            <div><span>Roles</span><span>{guess.roles.join(", ") || "Not found"}</span></div>
+            <div><span>Skills</span><span>{guess.skills.slice(0, 8).join(", ") || "Not found"}{guess.skills.length > 8 ? ` and ${guess.skills.length - 8} more` : ""}</span></div>
+            <div><span>Places</span><span>{guess.locations.join(", ") || "Not found"}</span></div>
+            <div><span>Experience</span><span>{guess.experienceYears !== null ? `${guess.experienceYears} years` : "Not found"}</span></div>
+          </div>
+          <p className="hx-hint">These are a starting point. Each one is asked again next, so you can confirm or change it.</p>
+          <div><button type="button" className="hx-press hx-pill" onClick={() => void onDone()}>Continue</button></div>
+        </div>
+      )}
+    </section>
+  );
+}
 
-        <div className="card" style={{ marginTop: 18, overflow: "hidden" }}>
-          <AnimatePresence mode="wait" initial={false} custom={dir}>
-            <motion.div key={step} initial={{ opacity: 0, x: 40 * dir }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 * dir }} transition={{ duration: 0.28 }} className="stack">
-              {step === 0 && (
-                <>
-                  <div><h2>{edit ? "Update your resume" : `Welcome, ${user?.name.split(" ")[0]}.`}</h2><p className="muted" style={{ marginTop: 6 }}>Upload your resume and we will fill in most of the next steps for you. You can also skip this and type things in.</p></div>
-                  <label className={`drop ${over ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
-                    <input ref={fileRef} type="file" className="sr" accept=".pdf,.docx,.txt,application/pdf" onChange={(e) => void onFile(e.target.files?.[0])} />
-                    <b>{busy ? "Reading…" : "Choose a file or drop it here"}</b>
-                    <p className="muted small" style={{ marginTop: 6 }}>PDF, DOCX or TXT, up to 5 MB</p>
-                  </label>
-                  {resumeNote && <p className="note green">{resumeNote}</p>}
-                  <p className="muted small">We keep only the text of your resume, to match jobs and (on Pro) to write tailored versions. The file itself is not stored. You can delete it at any time in Settings.</p>
-                </>
-              )}
+function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
+  q: Question; busy: boolean; onAnswer: (v: unknown) => void; onBack?: () => void; canBack: boolean; onCancelEdit?: () => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(() => (Array.isArray(q.value) ? (q.value as string[]) : []));
+  const [text, setText] = useState(typeof q.value === "number" ? String(q.value) : "");
+  const [custom, setCustom] = useState("");
+  const [filter, setFilter] = useState("");
+  const [localErr, setLocalErr] = useState("");
+  // "We found X. Right?" is shown until the person answers it, unless they pick their own.
+  const [chooseOwn, setChooseOwn] = useState(!q.prefilledText);
+  const askPrefill = !!q.prefilledText && !chooseOwn && !q.answered;
+  const editingNow = q.answered;
 
-              {step === 1 && (
-                <>
-                  <div><h2>What job are you looking for?</h2><p className="muted" style={{ marginTop: 6 }}>Use the title an employer would put on the job post. Starter follows 1 role; Plus and Pro follow up to 5.</p></div>
-                  <div>
-                    <label className="lbl" htmlFor="domain">Your field</label>
-                    <select id="domain" className="field" value={f.domain} onChange={(e) => set("domain", e.target.value)}>
-                      <option value="">Choose one (optional)</option>
-                      {config?.domains.map((d) => <option key={d.name}>{d.name}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="lbl" htmlFor="roles">Job roles you want</label>
-                    <TagInput id="roles" value={f.roles} onChange={(v) => set("roles", v)} suggestions={roleIdeas} placeholder="Type a role and press Enter, e.g. Data Analyst" max={5} />
-                    {f.roles.length > 1 && <p className="muted small" style={{ marginTop: 8 }}>The first role is the one the Starter plan follows.</p>}
-                  </div>
-                  <div className="grid2">
-                    <div><label className="lbl" htmlFor="exp">Years of experience</label><input id="exp" className="field" inputMode="decimal" placeholder="0 if fresher" value={f.experienceYears} onChange={(e) => set("experienceYears", e.target.value.replace(/[^\d.]/g, "").slice(0, 4))} /></div>
-                    <div><label className="lbl" htmlFor="headline">Current title (optional)</label><input id="headline" className="field" maxLength={120} placeholder="e.g. Junior Accountant" value={f.headline} onChange={(e) => set("headline", e.target.value)} /></div>
-                  </div>
-                </>
-              )}
+  const submit = (v: unknown) => { setLocalErr(""); onAnswer(v); };
 
-              {step === 2 && (
-                <>
-                  <div><h2>Your skills and where you want to work</h2><p className="muted" style={{ marginTop: 6 }}>Skills raise the score of jobs that ask for them. Add the tools and abilities you would be comfortable being interviewed on.</p></div>
-                  <div><label className="lbl" htmlFor="skills">Skills</label><TagInput id="skills" value={f.skills} onChange={(v) => set("skills", v)} suggestions={skillIdeas} placeholder="Type a skill and press Enter" max={40} /></div>
-                  <div><label className="lbl" htmlFor="cities">Preferred cities</label><TagInput id="cities" value={f.locations} onChange={(v) => set("locations", v)} suggestions={config?.cities ?? []} placeholder="Leave empty for anywhere in India" max={8} /></div>
-                  <label className="check"><input type="checkbox" checked={f.remoteOk} onChange={(e) => set("remoteOk", e.target.checked)} /> <span>Also show me remote / work-from-home jobs</span></label>
-                </>
-              )}
+  const header = (
+    <div className="hx-speaker">
+      <Pet inline mood="think" />
+      <div className="hx-bubble bot">
+        {q.contradiction && <span className="hx-badge" style={{ marginBottom: 6, display: "inline-block" }}>A quick check</span>}
+        {q.contradiction && <br />}
+        {q.prompt}
+        {askPrefill && <><br /><br />{q.prefilledText}</>}
+      </div>
+    </div>
+  );
 
-              {step === 3 && (
-                <>
-                  <div><h2>Where should we send your alerts?</h2><p className="muted" style={{ marginTop: 6 }}>You always get your matches on your dashboard and by email at <b>{user?.email}</b>. WhatsApp is optional.{config?.telegram.enabled ? " Telegram is free and you can connect it from Settings once you finish." : ""} You choose how many instant alerts you get a day in Settings.</p></div>
-                  <div><label className="lbl" htmlFor="name">Your name</label><input id="name" className="field" maxLength={80} value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
-                  <div>
-                    <label className="lbl" htmlFor="phone">WhatsApp number</label>
-                    <div className="row-gap" style={{ flexWrap: "nowrap" }}>
-                      <span className="chip" style={{ padding: "13px 14px", borderRadius: 13 }}>+91</span>
-                      <input id="phone" className="field" inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={f.phone} onChange={(e) => set("phone", e.target.value.replace(/[^\d ]/g, "").slice(0, 12))} />
-                    </div>
-                  </div>
-                  <label className="check">
-                    <input type="checkbox" checked={f.whatsappOptIn} onChange={(e) => set("whatsappOptIn", e.target.checked)} />
-                    <span>Yes, send my job alerts to this number on WhatsApp. I can stop them at any time by replying STOP or in Settings.</span>
-                  </label>
-                  {config && !config.whatsapp && <p className="note">WhatsApp alerts are being set up and will start as soon as they are approved. Until then your alerts arrive by email and on your dashboard.</p>}
-                </>
-              )}
-            </motion.div>
-          </AnimatePresence>
-
-          <div role="alert" aria-live="polite" className="error" style={{ marginTop: 12 }}>{error}</div>
-          <div className="spread" style={{ marginTop: 8 }}>
-            {step > 0 ? <button className="btn soft" onClick={() => go(step - 1)} disabled={busy}>Back</button> : <span />}
-            {step < STEPS.length - 1
-              ? <button className="btn" onClick={next} disabled={busy}>{step === 0 && !resumeNote ? "Skip for now" : "Continue"}</button>
-              : <button className="btn green" onClick={save} disabled={busy}>{busy ? "Saving…" : edit ? "Save changes" : "Save and see my matches"}</button>}
+  const controls = (
+    <div className="hx-stack" style={{ gap: 10 }}>
+      {askPrefill && (
+        <div className="hx-chips">
+          <button type="button" className="hx-press hx-chip big" aria-pressed="false" disabled={busy} onClick={() => submit(q.value)}>Yes, that is right</button>
+          <button type="button" className="hx-press hx-chip big" aria-pressed="false" disabled={busy} onClick={() => setChooseOwn(true)}>No, let me choose</button>
+        </div>
+      )}
+      {!askPrefill && q.kind === "single" && q.options && (
+        <div className="hx-chips" role="group" aria-label={q.prompt}>
+          {q.options.map((o) => (
+            <button key={o.value} type="button" className="hx-press hx-chip big" aria-pressed={q.value === o.value} disabled={busy} onClick={() => submit(o.value)}>{o.label}</button>
+          ))}
+        </div>
+      )}
+      {!askPrefill && q.kind === "bool" && (
+        <div className="hx-chips">
+          <button type="button" className="hx-press hx-chip big" aria-pressed={q.value === true} disabled={busy} onClick={() => submit(true)}>Yes</button>
+          <button type="button" className="hx-press hx-chip big" aria-pressed={q.value === false} disabled={busy} onClick={() => submit(false)}>No</button>
+        </div>
+      )}
+      {!askPrefill && q.kind === "number" && (
+        <form className="hx-row" style={{ justifyContent: "flex-start" }} onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(n); }}>
+          <label className="hx-field" style={{ width: 160 }}>
+            <span className="sr">Answer</span>
+            <input className="hx-input" type="number" inputMode="decimal" min={q.key === "max_alerts_per_day" ? 1 : 0} max={q.max ?? 50} step={q.key === "max_alerts_per_day" ? 1 : 0.5}
+              value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-describedby="num-hint" />
+          </label>
+          <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={busy}>{busy ? <span className="hx-spin" aria-hidden /> : null} Save</button>
+          <span id="num-hint" className="hx-hint" style={{ width: "100%" }}>{q.key === "max_alerts_per_day" ? "Between 1 and 10." : `Between 0 and ${q.max ?? 50}.`}</span>
+        </form>
+      )}
+      {!askPrefill && q.kind === "multi" && q.options && (
+        <div className="hx-stack" style={{ gap: 10 }}>
+          <input className="hx-input" placeholder="Search or type your own" aria-label="Search the list" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="hx-chips" role="group" aria-label={q.prompt} style={{ maxHeight: 260, overflowY: "auto" }}>
+            {q.options
+              .filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
+              .slice(0, 80)
+              .map((o) => (
+                <button key={o.value} type="button" className="hx-press hx-chip" aria-pressed={picked.includes(o.value)} disabled={busy}
+                  onClick={() => setPicked((p) => (p.includes(o.value) ? p.filter((x) => x !== o.value) : p.length >= (q.max ?? 10) ? p : [...p, o.value]))}>{o.label}</button>
+              ))}
+          </div>
+          {q.key !== "work_countries" && (
+            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+              <input className="hx-input" style={{ maxWidth: 280 }} placeholder="Add your own" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const c = custom.trim(); if (c && !picked.includes(c)) setPicked([...picked, c].slice(0, q.max ?? 10)); setCustom(""); } }} />
+            </div>
+          )}
+          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+            <button type="button" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={busy || (picked.length === 0 && q.key !== "locations")}
+              onClick={() => { const c = custom.trim(); const list = c && !picked.includes(c) ? [...picked, c] : picked; submit(list.slice(0, q.max ?? 10)); }}>
+              {busy ? <span className="hx-spin" aria-hidden /> : null} Save {picked.length ? `(${picked.length})` : ""}
+            </button>
+            <span className="hx-hint">{picked.length} of up to {q.max ?? 10} chosen</span>
           </div>
         </div>
-      </main>
-    </Transition>
+      )}
+      {!askPrefill && q.kind === "multi" && !q.options && <p className="hx-error">This question has no choices. Refresh the page.</p>}
+      <div className="hx-row" style={{ justifyContent: "flex-start" }}>
+        {onBack && canBack && <button type="button" className="hx-press hx-pill quiet small" onClick={onBack} disabled={busy}>Back</button>}
+        {onCancelEdit && <button type="button" className="hx-press hx-pill quiet small" onClick={onCancelEdit} disabled={busy}>Cancel edit</button>}
+      </div>
+      <p className="sr" role="status">{editingNow ? "Editing an earlier answer" : ""}</p>
+      <ErrorLine msg={localErr} />
+    </div>
   );
+
+  return <div className="hx-stack" style={{ gap: 14 }}>{header}{controls}</div>;
 }

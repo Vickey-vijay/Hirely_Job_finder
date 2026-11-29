@@ -17,7 +17,7 @@ export function createMailer(cfg: Config): Mailer {
       enabled: !cfg.production,
       async sendLoginCode(to, code) {
         if (cfg.production) throw new Error("email not configured");
-        console.log(`\n[DEV EMAIL] To: ${to}  |  Hirely login code: ${code}\n`);
+        console.log(`\n[DEV EMAIL] To: ${to}  |  Get Me Deployed login code: ${code}\n`);
       },
       async send(to, subject, text, _html, attachments) {
         if (!cfg.production) console.log(`\n[DEV EMAIL] To: ${to}\nSubject: ${subject}\n${text}${attachments?.length ? `\n[attachments: ${attachments.map((a) => a.filename).join(", ")}]` : ""}\n`);
@@ -36,9 +36,9 @@ export function createMailer(cfg: Config): Mailer {
     async sendLoginCode(to, code) {
       await transport.sendMail({
         from, to,
-        subject: `Your Hirely code: ${code}`,
-        text: `Your Hirely sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
-        html: `<p>Your Hirely sign-in code is</p><p style="font-size:28px;letter-spacing:6px;font-weight:600">${code}</p><p>It expires in 10 minutes. If you didn't ask for it, you can ignore this email.</p>`,
+        subject: `Your Get Me Deployed code: ${code}`,
+        text: `Your Get Me Deployed sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+        html: `<p>Your Get Me Deployed sign-in code is</p><p style="font-size:28px;letter-spacing:6px;font-weight:600">${code}</p><p>It expires in 10 minutes. If you didn't ask for it, you can ignore this email.</p>`,
       });
     },
     async send(to, subject, text, html, attachments) {
