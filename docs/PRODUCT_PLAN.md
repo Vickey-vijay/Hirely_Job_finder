@@ -71,3 +71,5 @@ Refund: only Rs 99, never AI credits, by email to the support address.
 
 ## Design skills reviewed (nothing installed)
 taste-skill ships Node scripts and a stop hook; impeccable installs hooks, downloads a binary and has a mode that can run agent CLIs without a sandbox; img2threejs makes 3D models, which this design does not need. Decision: install none. Use the published anti-slop checklist and the founder's reference; Playwright (already on this machine) for screenshots.
+
+**Correction (29 Nov 2026):** Rs 99 + Rs 499 = Rs 598, not Rs 599. The founder chose to keep the pack at Rs 499. Wherever this file says "Rs 599", show the two payments (Rs 99 monthly and Rs 499 one time), or Rs 598 as the first-month total.
