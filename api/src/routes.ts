@@ -4,41 +4,54 @@ import rateLimit from "express-rate-limit";
 import { mockPaymentsFor, type Config } from "./config.js";
 import type { Db } from "./db.js";
 import type { Billing, SubRow } from "./billing.js";
-import type { Llm } from "./llm.js";
 import type { Notifier } from "./notify.js";
 import type { Pipeline } from "./pipeline.js";
+import { profileFromRow, type ProfileRow } from "./pipeline.js";
 import { clampAlertsPerDay, isPlanId, PLAN_ORDER, PLANS, STORE_MIN_SCORE } from "./plans.js";
 import { buildResumeDocx, resumeFileName } from "./resume-docx.js";
-import { extractResumeText, guessFromResume, MAX_RESUME_BYTES } from "./resume.js";
+import { extractResumeText, MAX_RESUME_BYTES } from "./resume.js";
+import { parseResume } from "./intake/parse.js";
 import { SOURCE_KINDS } from "./sources.js";
-import { CITIES, DOMAINS } from "./taxonomy.js";
+import { CITIES, DOMAINS, INTERNSHIP_ROLES } from "./taxonomy.js";
+import { COUNTRIES, COUNTRY_CODES } from "./geo.js";
+import { isValidTimeZone } from "./time.js";
+import type { Llm } from "./llm.js";
+import type { Mailer } from "./mailer.js";
 import type { User } from "./store.js";
+import { mountRelaunch } from "./routes-relaunch.js";
 
 /** Resume uploads per person per 24 hours. Every attempt counts, including files that fail to read. */
 const RESUME_UPLOADS_PER_DAY = 5;
 /** Resume errors the person can act on. Anything else reads as an unreadable file. */
 const RESUME_ERRORS = ["unsupported_file", "empty_resume", "pdf_too_long", "docx_too_large", "docx_too_complex"];
+const REMOTE_PREFS = ["remote", "hybrid", "onsite", "any"];
+const LOOKING = ["jobs", "internships", "both"];
 
-export type ProductDeps = { cfg: Config; db: Db; billing: Billing; notifier: Notifier; pipeline: Pipeline; llm: Llm | null; emailLogin: boolean };
-type Authed = Request & { user: User & { isAdmin: boolean } };
-type Guards = { requireUser: RequestHandler; originGuard: RequestHandler; limiter: RequestHandler };
+export type ProductDeps = {
+  cfg: Config; db: Db; billing: Billing; notifier: Notifier; pipeline: Pipeline; llm: Llm | null; emailLogin: boolean; mailer: Mailer;
+};
+export type Authed = Request & { user: User & { isAdmin: boolean } };
+export type Guards = { requireUser: RequestHandler; originGuard: RequestHandler; limiter: RequestHandler };
 
 const strList = (v: unknown, max: number, maxLen = 60): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string").map((s) => s.replace(/\s+/g, " ").trim()).filter((s) => s.length > 0 && s.length <= maxLen))].slice(0, max) : [];
-
-/** Accepts 98765 43210, +91 98765 43210, 0919876543210. Returns 919876543210 or null. */
-export function normalisePhone(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  let d = v.replace(/\D/g, "").replace(/^0+/, "");
-  if (d.length === 10 && /^[6-9]/.test(d)) d = "91" + d;
-  return /^91[6-9]\d{9}$/.test(d) ? d : null;
-}
 
 const subView = (s: SubRow | undefined) => s && {
   plan: s.plan, planName: PLANS[s.plan].name, status: s.status, provider: s.provider,
   autoRenews: s.provider === "razorpay_subscription" && !s.cancel_at_period_end,
   cancelAtPeriodEnd: s.cancel_at_period_end, periodStart: s.current_period_start, periodEnd: s.current_period_end,
 };
+
+/** Refund wording shown on the plans page. Only the Basic price, never credits, only with the 7-day condition. */
+export const refundText = (email: string) =>
+  `If in your first 7 days we find no job in your chosen niche and locations scoring 6/10 or more, we refund your Basic plan price of Rs 99 on request. Email ${email || "our support address"} to ask. AI credits are never refunded.`;
+
+export const PROFILE_COLS = `telegram_chat_id is not null as "telegramConnected", telegram_alerts as "telegramAlerts", headline, domain, roles, skills, locations,
+  remote_ok as "remoteOk", remote_pref as "remotePref", looking_for as "lookingFor", experience_years::float8 as "experienceYears", field_years::float8 as "fieldYears",
+  home_country as "homeCountry", work_countries as "workCountries", needs_sponsorship as "needsSponsorship", timezone, max_alerts_per_day as "maxAlertsPerDay",
+  email_instant as "emailInstant", email_digest as "emailDigest", promos_opt_in as "promosOptIn",
+  resume_filename as "resumeFilename", resume_uploaded_at as "resumeUploadedAt", (length(resume_text) > 0) as "hasResume",
+  alerts_paused as "alertsPaused", got_job_at as "gotJobAt", onboarded_at as "onboardedAt"`;
 
 export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   const { cfg, db, billing, notifier, pipeline, llm } = deps;
@@ -50,12 +63,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   const profileLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
   const previewLimiter = rateLimit({ windowMs: 60_000, limit: 6, standardHeaders: true, legacyHeaders: false });
   const exportLimiter = rateLimit({ windowMs: 3_600_000, limit: 5, standardHeaders: true, legacyHeaders: false });
-
-  const PROFILE_COLS = `phone, whatsapp_opt_in as "whatsappOptIn", email_instant as "emailInstant", email_digest as "emailDigest", max_alerts_per_day as "maxAlertsPerDay",
-    telegram_chat_id is not null as "telegramConnected", telegram_alerts as "telegramAlerts", headline, domain, roles, skills, locations, remote_ok as "remoteOk",
-    experience_years::float8 as "experienceYears", resume_filename as "resumeFilename", resume_uploaded_at as "resumeUploadedAt", (length(resume_text) > 0) as "hasResume",
-    alerts_paused as "alertsPaused", got_job_at as "gotJobAt", onboarded_at as "onboardedAt"`;
   const ensureProfile = (userId: string) => db.query("insert into profiles (user_id) values ($1) on conflict do nothing", [userId]);
+  const profileOf = (userId: string) => one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [userId]);
 
   // ---------- Public ----------
   let statsCache: { at: number; jobs: number; companies: number; sources: number } | undefined;
@@ -67,15 +76,23 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     }
     res.json({
       plans: PLAN_ORDER.map((id) => PLANS[id]),
+      creditPack: { name: "AI Resume Check and Build Score pack", pricePaise: 49900, credits: 500, validDays: 90, maxBalance: 1500 },
+      creditCosts: { resumeCheck: 3, tailor: 4, bestJobs: 4, chatShort: 1, chatLong: 2 },
+      trialCredits: { credits: 20, days: 14, plan: "basic" },
+      plusMonthCredits: 50,
+      refund: { title: "Refund", text: refundText(cfg.supportEmail) },
       // Production mock payments are for the owner only, so the public answer is "off" for everyone else.
       billingMode: cfg.production && cfg.billingMode === "mock" ? "off" : cfg.billingMode,
       googleClientId: cfg.googleClientId,
       emailLogin: deps.emailLogin,
-      whatsapp: notifier.whatsappEnabled,
+      whatsapp: "coming soon",
       telegram: { enabled: notifier.telegram.enabled, botUsername: notifier.telegram.botUsername },
       ai: !!llm,
+      supportEmail: cfg.supportEmail,
       business: cfg.business,
       domains: DOMAINS, cities: CITIES,
+      countries: COUNTRIES.map((c) => ({ code: c.code, name: c.name, tz: c.tz })),
+      internshipRoles: INTERNSHIP_ROLES,
       stats: { jobs: statsCache.jobs, companies: statsCache.companies, sources: statsCache.sources },
     });
   });
@@ -85,37 +102,49 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const u = U(req);
     await ensureProfile(u.id);
     const [profile, sub, counts] = await Promise.all([
-      one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [u.id]),
+      profileOf(u.id),
       billing.live(u.id),
       one<{ total: string; today: string; best: number | null }>("select count(*)::text as total, count(*) filter (where created_at > now() - interval '24 hours')::text as today, max(score) as best from matches where user_id = $1 and status = 'new'", [u.id]),
     ]);
     res.json({ user: u, profile, testPayments: mockPaymentsFor(cfg, u.email), subscription: subView(sub) ?? null, matches: { total: Number(counts?.total ?? 0), today: Number(counts?.today ?? 0), best: counts?.best ?? null } });
   });
 
+  /** Settings and the profile page. The intake (/api/intake) writes the same fields one answer at a time. */
   app.put("/api/profile", ...write, profileLimiter, async (req, res) => {
     const u = U(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const roles = strList(b.roles, 5), skills = strList(b.skills, 40), locations = strList(b.locations, 8);
+    const roles = strList(b.roles, 3), skills = strList(b.skills, 40), locations = strList(b.locations, 8);
     const years = Number(b.experienceYears);
-    const phone = b.phone ? normalisePhone(b.phone) : null;
-    if (b.phone && !phone) { res.status(400).json({ error: "invalid_phone" }); return; }
+    const workCountries = strList(b.workCountries, 10, 2).map((c) => c.toUpperCase());
+    const homeCountry = typeof b.homeCountry === "string" ? b.homeCountry.toUpperCase() : "";
+    const remotePref = typeof b.remotePref === "string" ? b.remotePref : "any";
+    const lookingFor = typeof b.lookingFor === "string" ? b.lookingFor : "jobs";
     if (!roles.length) { res.status(400).json({ error: "roles_required" }); return; }
     if (!Number.isFinite(years) || years < 0 || years > 50) { res.status(400).json({ error: "invalid_experience" }); return; }
-    const optIn = b.whatsappOptIn === true && !!phone;
+    if (homeCountry && !COUNTRY_CODES.includes(homeCountry)) { res.status(400).json({ error: "invalid_country" }); return; }
+    if (workCountries.some((c) => !COUNTRY_CODES.includes(c))) { res.status(400).json({ error: "invalid_country" }); return; }
+    if (typeof b.timezone === "string" && !isValidTimeZone(b.timezone)) { res.status(400).json({ error: "invalid_timezone" }); return; }
+    if (!REMOTE_PREFS.includes(remotePref)) { res.status(400).json({ error: "invalid_remote_pref" }); return; }
+    if (!LOOKING.includes(lookingFor)) { res.status(400).json({ error: "invalid_looking_for" }); return; }
     await ensureProfile(u.id);
+    const countries = [...new Set([...(homeCountry ? [homeCountry] : []), ...workCountries])];
     await db.query(
-      `update profiles set phone = $2, whatsapp_opt_in = $3, opt_in_at = case when $3 and not whatsapp_opt_in then now() when $3 then opt_in_at else null end,
-         headline = $4, domain = $5, roles = $6, skills = $7, locations = $8, remote_ok = $9, experience_years = $10,
+      `update profiles set headline = $2, domain = $3, roles = $4, skills = $5, locations = $6, remote_ok = $7, remote_pref = $8,
+         experience_years = $9, home_country = $10, work_countries = $11, needs_sponsorship = $12, looking_for = $13,
+         timezone = coalesce($14, timezone), promos_opt_in = coalesce($15, promos_opt_in),
          onboarded_at = coalesce(onboarded_at, now()), updated_at = now() where user_id = $1`,
-      [u.id, phone, optIn, String(b.headline ?? "").slice(0, 120), String(b.domain ?? "").slice(0, 60), roles, skills, locations, b.remoteOk !== false, years]);
+      [u.id, String(b.headline ?? "").slice(0, 120), String(b.domain ?? "").slice(0, 60), roles, skills, locations, remotePref !== "onsite", remotePref,
+        years, homeCountry, countries, b.needsSponsorship === true, lookingFor,
+        typeof b.timezone === "string" ? b.timezone : null, typeof b.promosOptIn === "boolean" ? b.promosOptIn : null]);
     if (typeof b.name === "string" && b.name.trim().length >= 2) await db.query("update users set name = $2 where id = $1", [u.id, b.name.trim().slice(0, 80)]);
     if (b.maxAlertsPerDay !== undefined) await db.query("update profiles set max_alerts_per_day = $2 where user_id = $1", [u.id, clampAlertsPerDay(b.maxAlertsPerDay)]);
     // A changed profile makes old unsent matches stale: drop them and score again.
     await db.query("delete from matches where user_id = $1 and notified_at is null and status = 'new'", [u.id]);
     void pipeline.backfillUser(u.id).catch((e) => console.error("backfill failed:", e));
-    res.json({ profile: await one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [u.id]) });
+    res.json({ profile: await profileOf(u.id) });
   });
 
+  /** Resume upload: read in-process (no AI), keep the text and the parse, return what we found with confidence. */
   app.post("/api/profile/resume", ...write, g.limiter, upload.single("file"), async (req, res) => {
     const u = U(req);
     const f = (req as Request & { file?: Express.Multer.File }).file;
@@ -133,30 +162,41 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       res.status(400).json({ error: RESUME_ERRORS.includes(msg) ? msg : "unreadable_file" });
       return;
     }
+    const parse = parseResume(text);
     await ensureProfile(u.id);
-    await db.query("update profiles set resume_text = $2, resume_filename = $3, resume_uploaded_at = now(), updated_at = now() where user_id = $1", [u.id, text, f.originalname.slice(0, 120)]);
-    const guess = (llm && (await llm.readResume(text))) || guessFromResume(text);
-    res.json({ guess, usedAi: !!llm, chars: text.length });
+    await db.query("update profiles set resume_text = $2, resume_filename = $3, resume_uploaded_at = now(), resume_parse = $4::jsonb, updated_at = now() where user_id = $1",
+      [u.id, text, f.originalname.slice(0, 120), JSON.stringify(parse)]);
+    const guess = {
+      headline: parse.headline?.value ?? "",
+      roles: parse.titles.map((t) => t.value).slice(0, 3),
+      skills: parse.skills.map((s) => s.value).slice(0, 25),
+      locations: parse.locations.map((l) => l.value).slice(0, 3),
+      countries: parse.countries.map((c) => c.value),
+      experienceYears: parse.totalYears?.value ?? null,
+      fieldYears: parse.fieldYears?.value ?? null,
+    };
+    res.json({ guess, parse, chars: text.length });
   });
 
   app.delete("/api/profile/resume", ...write, async (req, res) => {
-    await db.query("update profiles set resume_text = '', resume_filename = null, resume_uploaded_at = null where user_id = $1", [U(req).id]);
+    await db.query("update profiles set resume_text = '', resume_filename = null, resume_uploaded_at = null, resume_parse = null where user_id = $1", [U(req).id]);
     await db.query("delete from tailored_resumes where user_id = $1", [U(req).id]);
+    await db.query("delete from resume_checks where user_id = $1", [U(req).id]);
     res.status(204).end();
   });
 
   /** Settings switches and the daily limit. The limit is clamped to 1..10 on the server. */
   app.patch("/api/account/alerts", ...write, async (req, res) => {
-    const b = (req.body ?? {}) as { paused?: unknown; whatsappOptIn?: unknown; emailInstant?: unknown; emailDigest?: unknown; telegramAlerts?: unknown; maxAlertsPerDay?: unknown };
+    const b = (req.body ?? {}) as { paused?: unknown; emailInstant?: unknown; emailDigest?: unknown; telegramAlerts?: unknown; maxAlertsPerDay?: unknown; promosOptIn?: unknown };
     const u = U(req);
     await ensureProfile(u.id);
     if (typeof b.paused === "boolean") await db.query("update profiles set alerts_paused = $2 where user_id = $1", [u.id, b.paused]);
     if (typeof b.emailInstant === "boolean") await db.query("update profiles set email_instant = $2 where user_id = $1", [u.id, b.emailInstant]);
     if (typeof b.emailDigest === "boolean") await db.query("update profiles set email_digest = $2 where user_id = $1", [u.id, b.emailDigest]);
     if (typeof b.telegramAlerts === "boolean") await db.query("update profiles set telegram_alerts = $2 where user_id = $1", [u.id, b.telegramAlerts]);
+    if (typeof b.promosOptIn === "boolean") await db.query("update profiles set promos_opt_in = $2 where user_id = $1", [u.id, b.promosOptIn]);
     if (b.maxAlertsPerDay !== undefined) await db.query("update profiles set max_alerts_per_day = $2 where user_id = $1", [u.id, clampAlertsPerDay(b.maxAlertsPerDay)]);
-    if (typeof b.whatsappOptIn === "boolean") await db.query("update profiles set whatsapp_opt_in = ($2 and phone is not null), opt_in_at = case when $2 and phone is not null then coalesce(opt_in_at, now()) else null end where user_id = $1", [u.id, b.whatsappOptIn]);
-    res.json({ profile: await one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [u.id]) });
+    res.json({ profile: await profileOf(u.id) });
   });
 
   /** "I got a job": stops renewal and alerts. Nothing is refunded and nothing more is charged. */
@@ -183,13 +223,13 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.post("/api/account/telegram/disconnect", ...write, async (req, res) => {
     await ensureProfile(U(req).id);
     await notifier.telegram.disconnect(U(req).id);
-    res.json({ profile: await one(`select ${PROFILE_COLS} from profiles where user_id = $1`, [U(req).id]) });
+    res.json({ profile: await profileOf(U(req).id) });
   });
 
   /** Everything we hold about the signed-in person, as one JSON file (data portability). */
   app.get("/api/account/export", g.requireUser, exportLimiter, async (req, res) => {
     const u = U(req);
-    const [account, profile, matches, payments, notifications, tailored] = await Promise.all([
+    const [account, profile, matches, payments, notifications, tailored, credits] = await Promise.all([
       one(`select email, name, picture, created_at as "createdAt", terms_version as "termsVersion", terms_accepted_at as "termsAcceptedAt" from users where id = $1`, [u.id]),
       one("select * from profiles where user_id = $1", [u.id]),
       db.query(`select m.score, m.reasons, m.why, m.status, m.feedback, m.created_at as "createdAt", j.title, j.company, j.location, j.url
@@ -198,17 +238,18 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       db.query(`select channel, kind, status, error, job_count as "jobCount", created_at as "createdAt" from notifications where user_id = $1 order by created_at desc`, [u.id]),
       db.query(`select j.title, j.company, t.content, t.created_at as "createdAt", t.delivered_at as "deliveredAt"
         from tailored_resumes t join matches m on m.id = t.match_id join jobs j on j.id = m.job_id where t.user_id = $1 order by t.created_at desc`, [u.id]),
+      db.query(`select source, amount, used, granted_at as "grantedAt", expires_at as "expiresAt" from credit_grants where user_id = $1 order by granted_at desc`, [u.id]),
     ]);
     if (profile) delete (profile as Record<string, unknown>).user_id;
     res.setHeader("Content-Disposition", "attachment; filename=\"hirely-my-data.json\"");
-    res.json({ exportedAt: new Date().toISOString(), account, profile: profile ?? null, matches, payments, notifications, tailoredResumes: tailored });
+    res.json({ exportedAt: new Date().toISOString(), account, profile: profile ?? null, matches, payments, notifications, tailoredResumes: tailored, aiCredits: credits });
   });
 
   /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
   app.delete("/api/account", ...write, async (req, res) => {
     const u = U(req);
     try { await billing.cancel(u.id, "account_deleted"); } catch (e) { console.error("cancel on delete failed:", e); res.status(502).json({ error: "cancel_failed" }); return; }
-    await db.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications
+    await db.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications, credits, chat
     res.clearCookie("hirely_session", { path: "/" });
     res.status(204).end();
   });
@@ -216,6 +257,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   // ---------- Matches ----------
   const MATCH_SELECT = `select m.id, m.score, m.reasons, nullif(m.why, '') as why, m.status, m.feedback, m.created_at as "createdAt",
       j.title, j.company, j.location, j.remote, j.url, j.salary, j.posted_at as "postedAt", j.active,
+      j.job_type as "jobType", j.location_scope as "scope", j.countries,
       exists (select 1 from tailored_resumes t where t.match_id = m.id) as tailored
     from matches m join jobs j on j.id = m.job_id`;
 
@@ -226,13 +268,27 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     res.json({ matches: rows, subscribed: !!(await billing.live(u.id)) });
   });
 
-  /** Before paying: how many current jobs fit this profile, with a few examples. Nothing is saved. */
+  /**
+   * Before a niche is saved: how many current open jobs fit this profile, per role, with a few examples. Nothing is saved.
+   * covered: at least one open job fits. When not covered, POST /api/niche-requests records the request.
+   */
   app.get("/api/matches/preview", g.requireUser, previewLimiter, async (req, res) => {
-    const p = await one<{ roles: string[]; skills: string[]; locations: string[]; remote_ok: boolean; experience_years: number }>(
-      "select roles, skills, locations, remote_ok, experience_years::float8 as experience_years from profiles where user_id = $1 and onboarded_at is not null", [U(req).id]);
-    if (!p) { res.json({ count: 0, strong: 0, examples: [] }); return; }
-    const found = await pipeline.backfillUser(U(req).id, { save: false, profile: { roles: p.roles, skills: p.skills, locations: p.locations, remoteOk: p.remote_ok, experienceYears: Number(p.experience_years) } });
-    res.json({ count: found.length, strong: found.filter((f) => f.score >= 7).length, examples: found.slice(0, 4).map((f) => ({ title: f.title, company: f.company, location: f.location, score: f.score, reasons: f.reasons })) });
+    const row = await one<ProfileRow & { onboarded: boolean }>(
+      `select roles, skills, locations, remote_ok, experience_years::float8 as experience_years, home_country, work_countries, needs_sponsorship, looking_for,
+         (onboarded_at is not null) as onboarded from profiles where user_id = $1`, [U(req).id]);
+    if (!row || !row.onboarded) { res.json({ count: 0, strong: 0, examples: [], covered: false, roles: [] }); return; }
+    const base = profileFromRow(row);
+    const found = await pipeline.backfillUser(U(req).id, { save: false, profile: base });
+    const roles = [];
+    for (const r of base.roles.slice(0, 3)) {
+      const n = await pipeline.backfillUser(U(req).id, { save: false, profile: { ...base, roles: [r] } });
+      roles.push({ role: r, count: n.length });
+    }
+    res.json({
+      count: found.length, strong: found.filter((f) => f.score >= 7).length, covered: found.length > 0,
+      roles,
+      examples: found.slice(0, 4).map((f) => ({ title: f.title, company: f.company, location: f.location, score: f.score, reasons: f.reasons })),
+    });
   });
 
   app.patch("/api/matches/:id", ...write, async (req, res) => {
@@ -245,10 +301,10 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   });
 
   app.get("/api/matches/:id/tailor", g.requireUser, async (req, res) => {
-    const row = await one<{ content: string; created_at: Date; title: string; company: string; url: string }>(
-      `select t.content, t.created_at, j.title, j.company, j.url from tailored_resumes t join matches m on m.id = t.match_id join jobs j on j.id = m.job_id where t.match_id = $1 and t.user_id = $2`, [req.params.id, U(req).id]);
+    const row = await one<{ content: string; created_at: Date; title: string; company: string; url: string; unverified: string[] }>(
+      `select t.content, t.created_at, t.unverified, j.title, j.company, j.url from tailored_resumes t join matches m on m.id = t.match_id join jobs j on j.id = m.job_id where t.match_id = $1 and t.user_id = $2`, [req.params.id, U(req).id]);
     if (!row) { res.status(404).json({ error: "not_found" }); return; }
-    res.json({ content: row.content, createdAt: row.created_at, title: row.title, company: row.company, url: row.url });
+    res.json({ content: row.content, createdAt: row.created_at, title: row.title, company: row.company, url: row.url, unverified: row.unverified ?? [] });
   });
 
   /** The tailored resume as a Word file. Only the owner of the match can download it. */
@@ -263,27 +319,6 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     res.setHeader("Content-Disposition", `attachment; filename="${resumeFileName(row.company, row.title)}"`);
     res.send(file);
-  });
-
-  /** Pro plan: writes a resume aimed at this one job, from the user's own resume only. */
-  app.post("/api/matches/:id/tailor", ...write, async (req, res) => {
-    const u = U(req);
-    const sub = await billing.live(u.id);
-    if (!sub || !PLANS[sub.plan].tailoredResume) { res.status(402).json({ error: "pro_required" }); return; }
-    if (!llm) { res.status(503).json({ error: "ai_not_configured" }); return; }
-    const existing = await one<{ content: string }>("select content from tailored_resumes where match_id = $1 and user_id = $2", [req.params.id, u.id]);
-    if (existing) { res.json({ content: existing.content }); return; }
-    const m = await one<{ title: string; company: string; description: string; resume_text: string }>(
-      "select j.title, j.company, j.description, p.resume_text from matches m join jobs j on j.id = m.job_id join profiles p on p.user_id = m.user_id where m.id = $1 and m.user_id = $2", [req.params.id, u.id]);
-    if (!m) { res.status(404).json({ error: "not_found" }); return; }
-    if (m.resume_text.length < 80) { res.status(400).json({ error: "resume_required" }); return; }
-    const used = await one<{ n: string }>("select count(*)::text as n from tailored_resumes where user_id = $1 and created_at > now() - interval '24 hours'", [u.id]);
-    if (Number(used?.n ?? 0) >= PLANS[sub.plan].tailorPerDay) { res.status(429).json({ error: "daily_limit", limit: PLANS[sub.plan].tailorPerDay }); return; }
-    let content: string;
-    try { content = await llm.tailorResume({ resume: m.resume_text, jobTitle: m.title, company: m.company, jobDescription: m.description }); }
-    catch (e) { console.error("tailor failed:", (e as Error).message); res.status(502).json({ error: "tailor_failed" }); return; }
-    await db.query("insert into tailored_resumes (user_id, match_id, content) values ($1,$2,$3) on conflict (match_id) do nothing", [u.id, req.params.id, content]);
-    res.json({ content });
   });
 
   // ---------- Billing ----------
@@ -342,19 +377,11 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const status = await notifier.telegram.handleWebhook(req.get("x-telegram-bot-api-secret-token"), Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
     res.status(status).end();
   });
-  app.get("/api/webhooks/whatsapp", (req, res) => {
-    const c = notifier.verifyWebhook(req.query["hub.mode"], req.query["hub.verify_token"], req.query["hub.challenge"]);
-    if (c === null) res.status(403).end(); else res.type("text/plain").send(c);
-  });
-  app.post("/api/webhooks/whatsapp", async (req, res) => {
-    const ok = Buffer.isBuffer(req.body) && (await notifier.handleWebhook(req.body, req.get("x-hub-signature-256") ?? ""));
-    res.status(ok ? 200 : 403).end();
-  });
 
   // ---------- Admin ----------
   app.get("/api/admin/overview", g.requireUser, requireAdmin, async (_req, res) => {
     const n = async (sql: string) => Number((await one<{ n: string }>(sql))?.n ?? 0);
-    const [users, onboarded, active, revenue, jobs, jobs24, matches24, sent24, failed24, byPlan, badSources] = await Promise.all([
+    const [users, onboarded, active, revenue, jobs, jobs24, matches24, sent24, failed24, byPlan, badSources, niche, aiSpend] = await Promise.all([
       n("select count(*)::text as n from users"),
       n("select count(*)::text as n from profiles where onboarded_at is not null"),
       n("select count(distinct user_id)::text as n from subscriptions where status = 'active' and current_period_end > now()"),
@@ -366,9 +393,12 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       n("select count(*)::text as n from notifications where status = 'failed' and created_at > now() - interval '24 hours'"),
       db.query("select plan, count(distinct user_id)::int as users from subscriptions where status = 'active' and current_period_end > now() group by plan"),
       db.query("select kind, token, company, fail_count as \"failCount\", last_error as \"lastError\", enabled from sources where fail_count > 0 order by fail_count desc limit 15"),
+      n("select count(*)::text as n from niche_requests where status = 'open'"),
+      n("select coalesce(spent_paise, 0)::text as n from ai_budget where month = to_char(now() at time zone 'UTC', 'YYYY-MM')"),
     ]);
     res.json({ users, onboarded, activeSubscribers: active, revenueThisMonthPaise: revenue, jobs, jobs24, matches24, sent24, failed24, byPlan, badSources,
-      config: { billingMode: cfg.billingMode, whatsapp: notifier.whatsappEnabled, ai: !!llm, adzuna: !!cfg.adzuna, google: !!cfg.googleClientId, emailLogin: deps.emailLogin } });
+      openNicheRequests: niche, aiSpendThisMonthPaise: aiSpend,
+      config: { billingMode: cfg.billingMode, ai: !!llm, google: !!cfg.googleClientId, emailLogin: deps.emailLogin, supportEmail: cfg.supportEmail, telegram: !!cfg.telegram } });
   });
 
   app.get("/api/admin/sources", g.requireUser, requireAdmin, async (_req, res) => {
@@ -390,11 +420,13 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   });
   app.get("/api/admin/users", g.requireUser, requireAdmin, async (_req, res) => {
     res.json({ users: await db.query(
-      `select u.id, u.name, u.email, u.created_at as "createdAt", p.roles, p.got_job_at as "gotJobAt", p.whatsapp_opt_in as "whatsapp",
+      `select u.id, u.name, u.email, u.created_at as "createdAt", p.roles, p.got_job_at as "gotJobAt", p.home_country as "homeCountry", p.looking_for as "lookingFor",
          (select plan from subscriptions s where s.user_id = u.id and s.status = 'active' and s.current_period_end > now() order by current_period_end desc limit 1) as plan,
          (select count(*)::int from matches m where m.user_id = u.id) as matches
        from users u left join profiles p on p.user_id = u.id order by u.created_at desc limit 300`) });
   });
+
+  mountRelaunch(app, deps, g, { write, requireAdmin, one, U });
 
   // Upload errors (file too large, etc.) arrive here.
   app.use((err: Error & { code?: string }, _req: Request, res: Response, next: NextFunction) => {

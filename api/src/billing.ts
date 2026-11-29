@@ -3,6 +3,8 @@ import type { BillingMode, Config } from "./config.js";
 import type { Db } from "./db.js";
 import { PLANS, planRank, type PlanId } from "./plans.js";
 import { mockPaymentsFor } from "./config.js";
+import { grantPlanCredits, markPackPaid, packBalance } from "./credits.js";
+import { CREDIT_PACK } from "./plans.js";
 
 /**
  * Payments. Three modes (see config.billingMode):
@@ -89,7 +91,9 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
         catch (e) { console.error("could not cancel replaced subscription", o.provider_ref, (e as Error).message); }
       }
     }
-    return one<SubRow>("update subscriptions set status = 'active', current_period_start = $2, current_period_end = $3, updated_at = now() where id = $1 returning *", [sub.id, start, end]);
+    const active = await one<SubRow>("update subscriptions set status = 'active', current_period_start = $2, current_period_end = $3, updated_at = now() where id = $1 returning *", [sub.id, start, end]);
+    if (active) await grantPlanCredits(db, active); // Basic: trial once. Plus: this month's credits.
+    return active;
   }
 
   return {
@@ -130,7 +134,7 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
       if (mode === "mock") {
         const sub = await one<SubRow>("select * from subscriptions where provider_ref = $1 and user_id = $2 and provider = 'mock'", [body.ref ?? "", userId]);
         if (!sub) throw new Error("not_found");
-        return activate(sub.provider_ref!, { id: `mockpay_${randomUUID()}`, amountPaise: PLANS[sub.plan].pricePaise });
+        return activate(sub.provider_ref!, { id: `mockpay_${sub.provider_ref}`, amountPaise: PLANS[sub.plan].pricePaise });
       }
       const { razorpay_payment_id: pid, razorpay_signature: sig } = body;
       const ref = body.razorpay_subscription_id ?? body.razorpay_order_id;
@@ -147,6 +151,46 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
         } catch { /* the webhook will correct the dates */ }
       }
       return activate(ref, { id: pid, amountPaise: PLANS[sub.plan].pricePaise }, period);
+    },
+
+    /**
+     * AI credit pack: a one-time Razorpay order. Needs an active plan. Refused before payment when the pack
+     * balance would go above the cap. Mock payments follow the same owner-only rule as plans.
+     */
+    async startPackCheckout(user: { id: string; email: string; name: string }) {
+      const mode = modeFor(user.email);
+      if (mode === "off") throw new Error("billing_off");
+      if (!(await live(user.id))) throw new Error("plan_required");
+      if ((await packBalance(db, user.id)) + CREDIT_PACK.credits > CREDIT_PACK.maxBalance) throw new Error("pack_cap");
+      const amount = CREDIT_PACK.pricePaise;
+      if (mode === "mock") {
+        const ref = `mock_pack_${randomUUID()}`;
+        await db.query("insert into credit_orders (user_id, provider_ref, amount_paise) values ($1,$2,$3)", [user.id, ref, amount]);
+        return { mode: "mock" as const, ref, amountPaise: amount, credits: CREDIT_PACK.credits };
+      }
+      const o = await rz<{ id: string }>("POST", "/orders", { amount, currency: "INR", receipt: `pack_${Date.now()}`, notes: { user_id: user.id, kind: "credit_pack" } });
+      await db.query("insert into credit_orders (user_id, provider_ref, amount_paise) values ($1,$2,$3)", [user.id, o.id, amount]);
+      return { mode: "pass" as const, keyId: cfg.razorpay!.keyId, orderId: o.id, amountPaise: amount, credits: CREDIT_PACK.credits };
+    },
+
+    /** Browser side of a pack purchase: the Razorpay signature is checked before any credit is granted. */
+    async confirmPackCheckout(userId: string, body: { razorpay_payment_id?: string; razorpay_order_id?: string; razorpay_signature?: string; ref?: string }) {
+      const owner = await one<{ email: string }>("select email from users where id = $1", [userId]);
+      const mode = modeFor(owner?.email ?? "");
+      if (mode === "mock") {
+        const order = await one<{ provider_ref: string; amount_paise: number }>("select provider_ref, amount_paise from credit_orders where provider_ref = $1 and user_id = $2 and provider_ref like 'mock_pack_%'", [body.ref ?? "", userId]);
+        if (!order) throw new Error("not_found");
+        await markPackPaid(db, order.provider_ref, { id: `mockpay_${order.provider_ref}`, amountPaise: order.amount_paise });
+        return true;
+      }
+      if (cfg.billingMode === "mock") throw new Error("billing_off");
+      const { razorpay_payment_id: pid, razorpay_signature: sig, razorpay_order_id: oid } = body;
+      if (!cfg.razorpay || !pid || !sig || !oid) throw new Error("bad_request");
+      if (!safeEq(createHmac("sha256", cfg.razorpay.keySecret).update(`${oid}|${pid}`).digest("hex"), sig)) throw new Error("bad_signature");
+      const order = await one<{ provider_ref: string; amount_paise: number }>("select provider_ref, amount_paise from credit_orders where provider_ref = $1 and user_id = $2", [oid, userId]);
+      if (!order) throw new Error("not_found");
+      await markPackPaid(db, order.provider_ref, { id: pid, amountPaise: order.amount_paise });
+      return true;
     },
 
     /** Stop renewal. Access stays until the end of the paid period. */
@@ -194,7 +238,8 @@ export function createBilling(cfg: Config, db: Db, fetchImpl: typeof fetch = fet
             break;
           case "payment.captured":
           case "order.paid":
-            if (p?.order_id) await activate(p.order_id, pay);
+            // A credit pack order is paid through the same webhook; anything else is a plan purchase.
+            if (p?.order_id && !(await markPackPaid(db, p.order_id, pay))) await activate(p.order_id, pay);
             break;
         }
       } catch (e) {

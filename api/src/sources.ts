@@ -17,6 +17,8 @@ export type RawJob = {
   description: string; // plain text
   salary?: string;
   postedAt?: Date;
+  /** Employment type as the board states it (for example Intern, Full-time), when it does. */
+  employmentType?: string;
 };
 
 export type SourceRow = { id: string; kind: string; token: string; company: string };
@@ -43,15 +45,6 @@ export function htmlToText(html: string | null | undefined, max = 6000): string 
   return s.slice(0, max);
 }
 
-const INDIA_RE = /\b(india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|delhi|gurgaon|gurugram|noida|kolkata|ahmedabad|kochi|cochin|jaipur|coimbatore|chandigarh|indore|trivandrum|thiruvananthapuram|visakhapatnam|vizag|nagpur|lucknow|bhubaneswar|mysuru|mysore|madurai|vadodara|surat|navi mumbai|thane|mohali|bhopal|patna|guwahati|mangalore|mangaluru|nashik|vijayawada|karnataka|maharashtra|tamil nadu|telangana|kerala|gujarat|haryana|uttar pradesh|west bengal|rajasthan)\b/i;
-const OPEN_REMOTE_RE = /\b(worldwide|anywhere|global|apac|asia)\b/i;
-
-/** True when someone living in India can take this job: an Indian location, or a remote job open to India/worldwide. */
-export function isInIndia(location: string, remote: boolean): boolean {
-  if (INDIA_RE.test(location)) return true;
-  return remote && OPEN_REMOTE_RE.test(location);
-}
-
 const date = (v: unknown): Date | undefined => {
   if (v === null || v === undefined || v === "") return undefined;
   const d = new Date(v as string | number);
@@ -71,21 +64,21 @@ const greenhouse: Connector = async (s) => {
 };
 
 const lever: Connector = async (s) => {
-  type J = { id: string; text: string; hostedUrl: string; categories?: { location?: string; allLocations?: string[] }; descriptionPlain?: string; additionalPlain?: string; createdAt?: number; workplaceType?: string; lists?: { text: string; content: string }[] };
+  type J = { id: string; text: string; hostedUrl: string; categories?: { location?: string; allLocations?: string[]; commitment?: string }; descriptionPlain?: string; additionalPlain?: string; createdAt?: number; workplaceType?: string; lists?: { text: string; content: string }[] };
   const d = await getJson<J[]>(`https://api.lever.co/v0/postings/${encodeURIComponent(s.token)}?mode=json`, 40_000);
   return d.map((j) => {
     const location = (j.categories?.allLocations?.length ? j.categories.allLocations.join(" / ") : j.categories?.location) ?? "";
     const lists = (j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content, 2000)}`).join("\n");
-    return { externalId: j.id, company: s.company, title: j.text, location, remote: j.workplaceType === "remote" || REMOTE_RE.test(location), url: j.hostedUrl, description: `${j.descriptionPlain ?? ""}\n${lists}`.trim().slice(0, 6000), postedAt: date(j.createdAt) };
+    return { externalId: j.id, company: s.company, title: j.text, location, remote: j.workplaceType === "remote" || REMOTE_RE.test(location), employmentType: j.categories?.commitment, url: j.hostedUrl, description: `${j.descriptionPlain ?? ""}\n${lists}`.trim().slice(0, 6000), postedAt: date(j.createdAt) };
   });
 };
 
 const ashby: Connector = async (s) => {
-  type J = { id: string; title: string; location?: string; secondaryLocations?: { location: string }[]; isRemote?: boolean; isListed?: boolean; jobUrl: string; descriptionPlain?: string; publishedAt?: string };
+  type J = { id: string; title: string; employmentType?: string; location?: string; secondaryLocations?: { location: string }[]; isRemote?: boolean; isListed?: boolean; jobUrl: string; descriptionPlain?: string; publishedAt?: string };
   const d = await getJson<{ jobs: J[] }>(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(s.token)}`, 40_000);
   return d.jobs.filter((j) => j.isListed !== false).map((j) => {
     const location = [j.location, ...(j.secondaryLocations ?? []).map((l) => l.location)].filter(Boolean).join(" / ");
-    return { externalId: j.id, company: s.company, title: j.title, location, remote: !!j.isRemote, url: j.jobUrl, description: (j.descriptionPlain ?? "").slice(0, 6000), postedAt: date(j.publishedAt) };
+    return { externalId: j.id, company: s.company, title: j.title, location, remote: !!j.isRemote, employmentType: j.employmentType, url: j.jobUrl, description: (j.descriptionPlain ?? "").slice(0, 6000), postedAt: date(j.publishedAt) };
   });
 };
 
@@ -116,19 +109,6 @@ const workable: Connector = async (s) => {
   });
 };
 
-/** Adzuna India: the main source for non-tech roles. token = the search phrase (a job role). Needs free API keys. */
-const adzuna: Connector = async (s, cfg) => {
-  if (!cfg.adzuna) throw new Error("ADZUNA_APP_ID / ADZUNA_APP_KEY not set");
-  type J = { id: string; title: string; company?: { display_name?: string }; location?: { display_name?: string }; redirect_url: string; description?: string; created?: string; salary_min?: number; salary_max?: number };
-  const q = new URLSearchParams({ app_id: cfg.adzuna.appId, app_key: cfg.adzuna.appKey, results_per_page: "50", what: s.token, max_days_old: "3", sort_by: "date" });
-  const d = await getJson<{ results: J[] }>(`https://api.adzuna.com/v1/api/jobs/in/search/1?${q}`);
-  return d.results.map((j) => {
-    const location = `${j.location?.display_name ?? ""}, India`;
-    const salary = j.salary_min ? `₹${Math.round(j.salary_min).toLocaleString("en-IN")}${j.salary_max && j.salary_max !== j.salary_min ? ` - ₹${Math.round(j.salary_max).toLocaleString("en-IN")}` : ""} a year` : undefined;
-    return { externalId: String(j.id), company: j.company?.display_name || "Company not shown", title: htmlToText(j.title, 200), location, remote: REMOTE_RE.test(`${j.title} ${j.description ?? ""}`), url: j.redirect_url, description: htmlToText(j.description), salary, postedAt: date(j.created) };
-  });
-};
-
 const remotive: Connector = async () => {
   type J = { id: number; url: string; title: string; company_name: string; candidate_required_location?: string; publication_date?: string; description?: string; salary?: string };
   const d = await getJson<{ jobs: J[] }>("https://remotive.com/api/remote-jobs?limit=300", 40_000);
@@ -151,10 +131,10 @@ const himalayas: Connector = async () => {
   });
 };
 
-export const CONNECTORS: Record<string, Connector> = { greenhouse, lever, ashby, smartrecruiters, recruitee, workable, adzuna, remotive, jobicy, himalayas };
+export const CONNECTORS: Record<string, Connector> = { greenhouse, lever, ashby, smartrecruiters, recruitee, workable, remotive, jobicy, himalayas };
 export const SOURCE_KINDS = Object.keys(CONNECTORS);
 
-/** Fetches one source and returns only the jobs someone in India can take, de-duplicated. */
+/** Fetches one source. Every job is kept (any country); location and job type are resolved when stored. De-duplicated. */
 export async function fetchSource(s: SourceRow, cfg: Config): Promise<{ total: number; jobs: RawJob[] }> {
   const fn = CONNECTORS[s.kind];
   if (!fn) throw new Error(`unknown source kind: ${s.kind}`);
@@ -163,7 +143,7 @@ export async function fetchSource(s: SourceRow, cfg: Config): Promise<{ total: n
   const jobs = all.filter((j) => {
     if (!j.externalId || !j.title || !/^https?:\/\//.test(j.url) || seen.has(j.externalId)) return false;
     seen.add(j.externalId);
-    return isInIndia(j.location, j.remote);
+    return true;
   });
   return { total: all.length, jobs };
 }

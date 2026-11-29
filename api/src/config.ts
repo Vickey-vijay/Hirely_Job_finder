@@ -12,14 +12,15 @@ export type Config = {
   production: boolean;
   smtp?: { host: string; port: number; user: string; pass: string; from: string };
   adminEmails: string[];
+  /** Where billing, refund and bug emails go. SUPPORT_EMAIL, else the first ADMIN_EMAILS entry. */
+  supportEmail: string;
   /** Email sign-in codes that may be sent per day, across all addresses (EMAIL_CODES_PER_DAY, default 500). */
   emailCodesPerDay: number;
   billingMode: BillingMode;
   razorpay?: { keyId: string; keySecret: string; webhookSecret: string; planIds: Partial<Record<PlanId, string>> };
-  whatsapp?: { token: string; phoneId: string; appSecret: string; verifyToken: string; template: string; templateLang: string; apiVersion: string };
   telegram?: { token: string; botUsername: string; webhookSecret: string };
-  llm?: { apiKey: string; model: string };
-  adzuna?: { appId: string; appKey: string };
+  /** Claude (AI credits). Empty key = AI off everywhere. */
+  llm?: { apiKey: string; model: string; usdInr: number };
   ingestEnabled: boolean;
   business: { name: string; contactEmail: string; supportUpi: string; grievanceName: string; address: string };
 };
@@ -67,30 +68,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       keyId: v("RAZORPAY_KEY_ID"),
       keySecret: v("RAZORPAY_KEY_SECRET"),
       webhookSecret: v("RAZORPAY_WEBHOOK_SECRET"),
-      planIds: { starter: v("RAZORPAY_PLAN_STARTER") || undefined, plus: v("RAZORPAY_PLAN_PLUS") || undefined, pro: v("RAZORPAY_PLAN_PRO") || undefined },
+      planIds: { basic: v("RAZORPAY_PLAN_BASIC") || undefined, plus: v("RAZORPAY_PLAN_PLUS") || undefined },
     };
     if (!razorpay.keySecret) problems.push("RAZORPAY_KEY_ID is set, so RAZORPAY_KEY_SECRET is required");
     if (production && !razorpay.webhookSecret) problems.push("RAZORPAY_WEBHOOK_SECRET is required in production");
   }
   const wanted = v("BILLING_MODE").toLowerCase(); // optional override: subscription | pass | mock | off
-  const allPlans = !!(razorpay?.planIds.starter && razorpay.planIds.plus && razorpay.planIds.pro);
+  const allPlans = !!(razorpay?.planIds.basic && razorpay.planIds.plus);
   let billingMode: BillingMode = "off";
   if (razorpay) billingMode = wanted === "pass" ? "pass" : allPlans ? "subscription" : "pass";
   else if (v("ALLOW_MOCK_PAYMENTS") === "true") billingMode = "mock";
   if (wanted === "off") billingMode = "off";
-  if (wanted === "subscription" && !allPlans) problems.push("BILLING_MODE=subscription needs RAZORPAY_PLAN_STARTER, RAZORPAY_PLAN_PLUS and RAZORPAY_PLAN_PRO");
-
-  // ---- WhatsApp ----
-  let whatsapp: Config["whatsapp"];
-  if (v("WHATSAPP_TOKEN")) {
-    whatsapp = {
-      token: v("WHATSAPP_TOKEN"), phoneId: v("WHATSAPP_PHONE_ID"), appSecret: v("WHATSAPP_APP_SECRET"),
-      verifyToken: v("WHATSAPP_VERIFY_TOKEN"), template: v("WHATSAPP_TEMPLATE") || "job_digest",
-      templateLang: v("WHATSAPP_TEMPLATE_LANG") || "en", apiVersion: v("WHATSAPP_API_VERSION") || "v27.0",
-    };
-    if (!whatsapp.phoneId) problems.push("WHATSAPP_TOKEN is set, so WHATSAPP_PHONE_ID is required");
-    if (production && (!whatsapp.appSecret || !whatsapp.verifyToken)) problems.push("WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN are required in production");
-  }
+  if (wanted === "subscription" && !allPlans) problems.push("BILLING_MODE=subscription needs RAZORPAY_PLAN_BASIC and RAZORPAY_PLAN_PLUS");
 
   // ---- Telegram (free Bot API). Empty token = Telegram is off everywhere. ----
   let telegram: Config["telegram"];
@@ -103,19 +92,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const emailCodesPerDay = v("EMAIL_CODES_PER_DAY") ? Number(v("EMAIL_CODES_PER_DAY")) : 500;
   if (!Number.isInteger(emailCodesPerDay) || emailCodesPerDay < 1) problems.push("EMAIL_CODES_PER_DAY must be a whole number of 1 or more (default 500)");
 
+  const usdInr = v("AI_USD_INR") ? Number(v("AI_USD_INR")) : 90;
+  if (!Number.isFinite(usdInr) || usdInr <= 0) problems.push("AI_USD_INR must be a positive number (default 90)");
+
   const allowedOrigins = (v("ALLOWED_ORIGINS") || "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean);
   if (problems.length) throw new Error("Config error:\n - " + problems.join("\n - "));
 
+  const adminEmails = v("ADMIN_EMAILS").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   return {
     googleClientId, jwtSecret, databaseUrl, allowedOrigins,
     appUrl: (v("APP_URL") || allowedOrigins[0]).replace(/\/$/, ""),
     port: Number(v("PORT") || 4000),
     production, smtp,
-    adminEmails: v("ADMIN_EMAILS").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean),
+    adminEmails,
+    supportEmail: (v("SUPPORT_EMAIL") || adminEmails[0] || "").toLowerCase(),
     emailCodesPerDay,
-    billingMode, razorpay, whatsapp, telegram,
-    llm: v("ANTHROPIC_API_KEY") ? { apiKey: v("ANTHROPIC_API_KEY"), model: v("LLM_MODEL") || "claude-haiku-5-5" } : undefined,
-    adzuna: v("ADZUNA_APP_ID") && v("ADZUNA_APP_KEY") ? { appId: v("ADZUNA_APP_ID"), appKey: v("ADZUNA_APP_KEY") } : undefined,
+    billingMode, razorpay, telegram,
+    llm: v("ANTHROPIC_API_KEY") ? { apiKey: v("ANTHROPIC_API_KEY"), model: v("LLM_MODEL") || "claude-haiku-5-5", usdInr } : undefined,
     ingestEnabled: v("INGEST_ENABLED") !== "false",
     business: {
       name: v("BUSINESS_NAME") || "Hirely",

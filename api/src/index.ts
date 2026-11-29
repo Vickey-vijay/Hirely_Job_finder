@@ -49,7 +49,7 @@ const mailer = createMailer(cfg);
 const billing = createBilling(cfg, db);
 const notifier = createNotifier(cfg, db, mailer);
 const llm = createLlm(cfg);
-const pipeline = createPipeline(cfg, db, billing, notifier, llm);
+const pipeline = createPipeline(cfg, db, billing, notifier);
 await seedSources(db);
 
 const app = createApp({
@@ -69,7 +69,7 @@ const app = createApp({
 
 const server = app.listen(cfg.port, "127.0.0.1", () => {
   console.log(`Hirely API listening on http://localhost:${cfg.port}`);
-  console.log(`  payments: ${cfg.billingMode} | whatsapp: ${cfg.whatsapp ? "on" : "off"} | telegram: ${cfg.telegram ? "on" : "off"} | ai: ${cfg.llm ? cfg.llm.model : "off"} | adzuna: ${cfg.adzuna ? "on" : "off"} | email: ${mailer.enabled ? "on" : "off"} | google: ${cfg.googleClientId ? "on" : "off"}`);
+  console.log(`  payments: ${cfg.billingMode} | telegram: ${cfg.telegram ? "on" : "off"} | ai: ${cfg.llm ? cfg.llm.model : "off"} | email: ${mailer.enabled ? "on" : "off"} | google: ${cfg.googleClientId ? "on" : "off"}`);
 });
 pipeline.start();
 

@@ -33,4 +33,11 @@ export const DOMAINS: Domain[] = [
 export const ALL_SKILLS: string[] = [...new Set(DOMAINS.flatMap((d) => d.skills))];
 export const ALL_ROLES: string[] = [...new Set(DOMAINS.flatMap((d) => d.roles))];
 
+/** Suggested internship roles for students and new graduates (shown when the person looks for internships). */
+export const INTERNSHIP_ROLES: string[] = [
+  "Software Engineering Intern", "Data Analyst Intern", "Business Analyst Intern", "Marketing Intern", "Digital Marketing Intern",
+  "Business Development Intern", "Sales Intern", "HR Intern", "Finance Intern", "Accounts Intern", "Content Writing Intern",
+  "UI/UX Design Intern", "Operations Intern", "Human Resources Intern", "Research Intern", "Quality Assurance Intern",
+];
+
 export const CITIES = ["Bengaluru", "Hyderabad", "Chennai", "Pune", "Mumbai", "Delhi", "Gurugram", "Noida", "Kolkata", "Ahmedabad", "Kochi", "Coimbatore", "Jaipur", "Chandigarh", "Indore", "Thiruvananthapuram", "Visakhapatnam", "Nagpur", "Lucknow", "Bhubaneswar", "Mysuru", "Madurai", "Vadodara", "Surat"];

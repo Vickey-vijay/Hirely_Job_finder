@@ -46,7 +46,7 @@ async function start(extraEnv: Record<string, string> = {}, wrapDb?: (db: Db) =>
   const mailer = { enabled: true, async sendLoginCode(to: string, code: string) { sent.push({ to, code }); }, async send() {} };
   const billing = createBilling(cfg, db);
   const notifier = createNotifier(cfg, db, mailer);
-  const pipeline = createPipeline(cfg, db, billing, notifier, null);
+  const pipeline = createPipeline(cfg, db, billing, notifier);
   const app = createApp({
     cfg, store: createStore(db), mailer, product: { db, billing, notifier, pipeline, llm: null },
     async verifyGoogle(credential) {
@@ -141,7 +141,7 @@ test("production mock payments: only ADMIN_EMAILS can buy; everyone else gets bi
     assert.equal(cfg.billingMode, "off", "public config must not offer mock purchases");
 
     assert.equal((await asha.signInGoogle("asha-credential-0000000000")).status, 200);
-    const co = await asha.send("POST", "/api/billing/checkout", { plan: "starter" });
+    const co = await asha.send("POST", "/api/billing/checkout", { plan: "basic" });
     assert.equal(co.status, 409);
     assert.equal(co.body.error, "billing_off");
     const conf = await asha.send("POST", "/api/billing/confirm", { ref: "mock_made_up" });
@@ -151,7 +151,7 @@ test("production mock payments: only ADMIN_EMAILS can buy; everyone else gets bi
 
     assert.equal((await boss.signInGoogle("boss-credential-000000000000")).status, 200);
     assert.equal((await boss.send("GET", "/api/account")).body.testPayments, true);
-    const bco = await boss.send("POST", "/api/billing/checkout", { plan: "starter" });
+    const bco = await boss.send("POST", "/api/billing/checkout", { plan: "basic" });
     assert.equal(bco.status, 200);
     assert.equal(bco.body.mode, "mock");
     const done = await boss.send("POST", "/api/billing/confirm", { ref: bco.body.ref });

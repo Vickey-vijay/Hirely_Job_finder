@@ -25,7 +25,7 @@ export type Deps = {
   /** Verifies a Google ID token and returns the verified profile, or throws. Injected so tests need no network. */
   verifyGoogle: (credential: string) => Promise<Profile>;
   /** Billing, matching, alerts. Optional so the login tests can run without them. */
-  product?: Omit<ProductDeps, "cfg" | "emailLogin">;
+  product?: Omit<ProductDeps, "cfg" | "emailLogin" | "mailer">;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -191,7 +191,7 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     res.status(401).json({ error: "unauthenticated" });
   };
 
-  if (product) mountProduct(app, { ...product, cfg, emailLogin: mailer.enabled }, { requireUser, originGuard, limiter });
+  if (product) mountProduct(app, { ...product, cfg, emailLogin: mailer.enabled, mailer }, { requireUser, originGuard, limiter });
 
   // Express 5 forwards async errors here, so a DB hiccup returns 500 instead of hanging.
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
