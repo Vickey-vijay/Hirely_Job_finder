@@ -10,7 +10,7 @@
 ## Request (6 Dec, founder asleep; wants it done by morning)
 Minimal, easy, readable redesign (features unchanged), based on published design principles; full telemetry (logins and their addresses, clicks, AI use and cost, return visits); alert when the server goes down; security hardening (founder authorised work on the new server); clean pricing and policy pages for payment-gateway review; ownership: founder says their client will own and run it and pay the founder monthly (domain is in the founder's name).
 ## Tonight
-- [ ] Opus launch decisions -> docs/LAUNCH_PLAN_8DEC.md
+- [x] Opus launch decisions -> docs/LAUNCH_PLAN_8DEC.md
 - [ ] Telemetry + app security (api/**)
 - [ ] Watchdog alerts + server hardening (deploy/**)
 - [ ] Redesign (web/**) + admin analytics screens
