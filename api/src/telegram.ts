@@ -14,6 +14,20 @@ export const TELEGRAM_LINK_TTL_MIN = 30;
 
 export class TelegramBlocked extends Error {}
 
+/** Telegram answered 429 (too many requests). retryAfter is the number of seconds Telegram asked us to wait. */
+export class TelegramRateLimited extends Error {
+  constructor(public retryAfter: number) { super(`telegram rate limited, retry after ${retryAfter}s`); }
+}
+
+/** Pacing and retry. Injectable so tests need no real waiting. Defaults: one message per chat each 1.1 s, 3 retries on 429. */
+export type TelegramOptions = {
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  chatGapMs?: number;
+  maxRetries?: number;
+};
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -24,9 +38,15 @@ const safeEq = (a: string, b: string) => {
 
 export type Telegram = ReturnType<typeof createTelegram>;
 
-export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fetch) {
+export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fetch, opts: TelegramOptions = {}) {
   const tg = cfg.telegram;
   const enabled = !!tg;
+  const sleep = opts.sleep ?? realSleep;
+  const now = opts.now ?? (() => Date.now());
+  const chatGapMs = opts.chatGapMs ?? 1100;
+  const maxRetries = opts.maxRetries ?? 3;
+  /** When each chat last got a message from us, so one chat is never sent faster than Telegram allows. */
+  const lastSentTo = new Map<string, number>();
 
   async function call(method: string, body: FormData | Record<string, unknown>): Promise<void> {
     const isForm = body instanceof FormData;
@@ -36,9 +56,31 @@ export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fe
       body: isForm ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string };
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string; parameters?: { retry_after?: number } };
     if (res.status === 403) throw new TelegramBlocked(data.description ?? "forbidden");
+    if (res.status === 429) throw new TelegramRateLimited(Math.max(1, Number(data.parameters?.retry_after) || 1));
     if (!res.ok || !data.ok) throw new Error(`telegram ${method} ${res.status}: ${(data.description ?? "failed").slice(0, 200)}`);
+  }
+
+  /** Retries on 429 after the wait Telegram asked for. Any other failure is thrown at once. */
+  async function callPaced(chatId: string | null, method: string, body: FormData | Record<string, unknown>): Promise<void> {
+    if (chatId !== null) {
+      const wait = (lastSentTo.get(chatId) ?? -Infinity) + chatGapMs - now();
+      if (wait > 0) await sleep(wait);
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await call(method, body);
+        if (chatId !== null) lastSentTo.set(chatId, now());
+        return;
+      } catch (e) {
+        if (e instanceof TelegramRateLimited && attempt < maxRetries) {
+          await sleep(e.retryAfter * 1000);
+          continue;
+        }
+        throw e;
+      }
+    }
   }
 
   /** A send to one chat. If the user has blocked the bot, the chat is forgotten so we stop trying. */
@@ -53,7 +95,7 @@ export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fe
   }
 
   const reply = (chatId: string, html: string) =>
-    call("sendMessage", { chat_id: chatId, text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true } })
+    callPaced(chatId, "sendMessage", { chat_id: chatId, text: html, parse_mode: "HTML", link_preview_options: { is_disabled: true } })
       .catch((e) => console.error("telegram reply failed:", (e as Error).message));
 
   return {
@@ -61,7 +103,7 @@ export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fe
     botUsername: tg?.botUsername ?? "",
 
     sendMessage(chatId: string, html: string): Promise<void> {
-      return toChat(chatId, () => call("sendMessage", { chat_id: chatId, text: html.slice(0, 4000), parse_mode: "HTML", link_preview_options: { is_disabled: true } }));
+      return toChat(chatId, () => callPaced(chatId, "sendMessage", { chat_id: chatId, text: html.slice(0, 4000), parse_mode: "HTML", link_preview_options: { is_disabled: true } }));
     },
 
     sendDocument(chatId: string, file: Buffer, filename: string, caption: string): Promise<void> {
@@ -71,7 +113,7 @@ export function createTelegram(cfg: Config, db: Db, fetchImpl: typeof fetch = fe
         form.append("caption", caption.slice(0, 1000));
         form.append("parse_mode", "HTML");
         form.append("document", new Blob([new Uint8Array(file)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), filename);
-        await call("sendDocument", form);
+        await callPaced(chatId, "sendDocument", form);
       });
     },
 

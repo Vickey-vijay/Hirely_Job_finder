@@ -112,3 +112,25 @@ Then:
 - `sudo /srv/hirely/health-check.sh` runs without printing secrets and writes no FAIL line to `/var/log/hirely/health.log`.
 - `sudo /srv/hirely/restore-test.sh` prints PASS.
 - Run `sudo /srv/hirely/backup.sh` once by hand and read the last line.
+
+## 11. The admin site (ADMIN_HOST, e.g. admin.getmedeployed.in)
+The owner's screens (overview, users with mobile numbers, coupons, payments, analytics, feedback, error log, audit log, job sources) live on their own host name, so the main site has no admin link. Until this section is done, leave `ADMIN_HOST` empty: admin stays at `/admin` on the main site, as today.
+
+**Order matters:** create the DNS record and the certificate first, then set `ADMIN_HOST`, then start the nginx block.
+
+1. **DNS (Founder, Hostinger hPanel):** add an A record, name `admin`, pointing to the VM IP (same IP as `@`). TTL 300 while testing. Check from your PC with no personal data: `nslookup admin.getmedeployed.in 8.8.8.8` must print the VM IP.
+2. **Google sign-in (Founder, Google Cloud Console):** in the same OAuth Web client as section 7, add `https://admin.getmedeployed.in` to **Authorized JavaScript origins**. Without it, Google sign-in on the admin host shows an error. The email code still works.
+3. **Environment (Dev, on the VM, in the API's `.env`):** add one line, a host name only, no scheme or slash:
+   ```
+   ADMIN_HOST=admin.getmedeployed.in
+   ```
+   The app then accepts `https://admin.getmedeployed.in` as an origin on its own, so `ALLOWED_ORIGINS` does not need it. Restart the API. Check the line with `grep ADMIN_HOST` and never print the whole file. Keep the value out of chat and screenshots.
+4. **nginx (Dev, on the VM):** copy `deploy/nginx-hirely-admin.conf` to `/etc/nginx/sites-available/hirely-admin`, replace the two placeholders, enable it and reload (the commands are at the top of that file). Then get the certificate: `sudo certbot --nginx -d admin.getmedeployed.in`. The file uses the same security headers as the main site and adds `X-Robots-Tag: noindex`.
+5. **Check (Dev):**
+   - `curl -s https://admin.getmedeployed.in/api/admin/overview` returns `{"error":"unauthenticated"}` or `forbidden`, never data.
+   - `curl -s -H "Host: <main domain>" https://<main domain>/api/admin/overview` returns `{"error":"not_found"}`, even when signed in as the owner.
+   - Open the admin host in a browser: only the sign-in and the admin screens, no member navigation. Sign in with the owner email (ADMIN_EMAILS).
+   - Open the main site: there is no Admin link, and `/admin` goes to the home page.
+6. **Session cookies** have no Domain attribute, so a sign-in on the admin host does not reach the main site, and the other way round.
+
+**Rollback:** remove the `ADMIN_HOST` line, restart the API, and the admin screens are back at `/admin` on the main site. Nothing else changes.

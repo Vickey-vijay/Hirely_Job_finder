@@ -1,5 +1,5 @@
 import { salaryCurrency } from "./intake/questions.js";
-import { syncAnswers } from "./intake/service.js";
+import { isComplete, loadContext, syncAnswers } from "./intake/service.js";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import multer from "multer";
 import rateLimit from "express-rate-limit";
@@ -23,6 +23,7 @@ import type { User } from "./store.js";
 import { mountRelaunch } from "./routes-relaunch.js";
 import { optedOutByBrowser, recordEvent, recordOnce } from "./launch/analytics.js";
 import { anonymiseLedger, refundPolicyText } from "./launch/money.js";
+import { normaliseMobile } from "./mobile.js";
 
 /** Resume uploads per person per 24 hours. Every attempt counts, including files that fail to read. */
 const RESUME_UPLOADS_PER_DAY = 5;
@@ -53,7 +54,7 @@ export const refundText = (email: string) =>
 export const PROFILE_COLS = `telegram_chat_id is not null as "telegramConnected", telegram_alerts as "telegramAlerts", headline, domain, roles, skills, locations,
   remote_ok as "remoteOk", remote_pref as "remotePref", looking_for as "lookingFor", experience_years::float8 as "experienceYears", field_years::float8 as "fieldYears",
   expected_salary::float8 as "expectedSalary", salary_currency as "salaryCurrency", home_country as "homeCountry", work_countries as "workCountries", needs_sponsorship as "needsSponsorship", timezone, max_alerts_per_day as "maxAlertsPerDay",
-  email_instant as "emailInstant", email_digest as "emailDigest", promos_opt_in as "promosOptIn",
+  email_digest as "emailDigest", promos_opt_in as "promosOptIn", mobile_number as "mobileNumber", mobile_consent_at as "mobileConsentAt",
   resume_filename as "resumeFilename", resume_uploaded_at as "resumeUploadedAt", (length(resume_text) > 0) as "hasResume",
   alerts_paused as "alertsPaused", got_job_at as "gotJobAt", onboarded_at as "onboardedAt"`;
 
@@ -72,7 +73,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
 
   // ---------- Public ----------
   let statsCache: { at: number; jobs: number; companies: number; sources: number } | undefined;
-  app.get("/api/public/config", async (_req, res) => {
+  app.get("/api/public/config", async (req, res) => {
     if (!statsCache || Date.now() - statsCache.at > 300_000) {
       const s = await one<{ jobs: string; companies: string; sources: string }>(
         "select (select count(*) from jobs where active)::text as jobs, (select count(distinct company) from jobs where active)::text as companies, (select count(*) from sources where enabled)::text as sources");
@@ -97,6 +98,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       supportEmail: cfg.supportEmail,
       business: cfg.business,
       domains: DOMAINS, cities: CITIES,
+      // Which site answered. The admin site (ADMIN_HOST) shows only the admin screens; the main site shows none.
+      site: { adminHostConfigured: !!cfg.adminHost, onAdminHost: !!cfg.adminHost && req.hostname.toLowerCase() === cfg.adminHost },
       countries: COUNTRIES.map((c) => ({ code: c.code, name: c.name, tz: c.tz })),
       internshipRoles: INTERNSHIP_ROLES,
       stats: { jobs: statsCache.jobs, companies: statsCache.companies, sources: statsCache.sources },
@@ -127,6 +130,10 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const remotePref = typeof b.remotePref === "string" ? b.remotePref : "any";
     const lookingFor = typeof b.lookingFor === "string" ? b.lookingFor : "jobs";
     if (!roles.length) { res.status(400).json({ error: "roles_required" }); return; }
+    // The mobile number is checked before anything is saved. Its value is never echoed back in an error.
+    const mobileGiven = b.mobileNumber !== undefined;
+    const mobile = mobileGiven ? normaliseMobile(b.mobileNumber) : undefined;
+    if (mobileGiven && mobile === null) { res.status(400).json({ error: "invalid_mobile" }); return; }
     if (salary !== null && (!Number.isFinite(salary) || salary < 0 || salary > 1_000_000_000)) { res.status(400).json({ error: "invalid_answer" }); return; }
     if (!Number.isFinite(years) || years < 0 || years > 50) { res.status(400).json({ error: "invalid_experience" }); return; }
     if (homeCountry && !COUNTRY_CODES.includes(homeCountry)) { res.status(400).json({ error: "invalid_country" }); return; }
@@ -135,6 +142,11 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     if (!REMOTE_PREFS.includes(remotePref)) { res.status(400).json({ error: "invalid_remote_pref" }); return; }
     if (!LOOKING.includes(lookingFor)) { res.status(400).json({ error: "invalid_looking_for" }); return; }
     await ensureProfile(u.id);
+    const current = await one<{ mobile_number: string | null; onboarded: boolean }>("select mobile_number, (onboarded_at is not null) as onboarded from profiles where user_id = $1", [u.id]);
+    // Finishing onboarding needs a mobile number, given now or saved earlier.
+    if (!current?.onboarded && !(mobile ?? current?.mobile_number)) { res.status(400).json({ error: "mobile_required" }); return; }
+    // A new or changed number needs the consent tick. The same number again needs nothing.
+    if (mobile && mobile !== current?.mobile_number && b.mobileConsent !== true) { res.status(400).json({ error: "mobile_consent_required" }); return; }
     const countries = [...new Set([...(homeCountry ? [homeCountry] : []), ...workCountries])];
     await db.query(
       `update profiles set headline = $2, domain = $3, roles = $4, skills = $5, locations = $6, remote_ok = $7, remote_pref = $8,
@@ -146,6 +158,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
         typeof b.timezone === "string" ? b.timezone : null, typeof b.promosOptIn === "boolean" ? b.promosOptIn : null]);
     if (typeof b.name === "string" && b.name.trim().length >= 2) await db.query("update users set name = $2 where id = $1", [u.id, b.name.trim().slice(0, 80)]);
     if (b.maxAlertsPerDay !== undefined) await db.query("update profiles set max_alerts_per_day = $2 where user_id = $1", [u.id, clampAlertsPerDay(b.maxAlertsPerDay)]);
+    // The consent time is set when the number first arrives or changes; saving the same number keeps the first time.
+    if (mobile) await db.query("update profiles set mobile_consent_at = case when mobile_number is distinct from $2 then now() else mobile_consent_at end, mobile_number = $2 where user_id = $1", [u.id, mobile]);
     if (salary !== null) await db.query("update profiles set expected_salary = $2, salary_currency = $3 where user_id = $1", [u.id, salary, salaryCurrency(homeCountry)]);
     // The step-by-step set-up reads its saved answers first, so they must follow what was just saved here.
     await syncAnswers(db, u.id);
@@ -202,11 +216,10 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
 
   /** Settings switches and the daily limit. The limit is clamped to 1..10 on the server. */
   app.patch("/api/account/alerts", ...write, async (req, res) => {
-    const b = (req.body ?? {}) as { paused?: unknown; emailInstant?: unknown; emailDigest?: unknown; telegramAlerts?: unknown; maxAlertsPerDay?: unknown; promosOptIn?: unknown };
+    const b = (req.body ?? {}) as { paused?: unknown; emailDigest?: unknown; telegramAlerts?: unknown; maxAlertsPerDay?: unknown; promosOptIn?: unknown };
     const u = U(req);
     await ensureProfile(u.id);
     if (typeof b.paused === "boolean") await db.query("update profiles set alerts_paused = $2 where user_id = $1", [u.id, b.paused]);
-    if (typeof b.emailInstant === "boolean") await db.query("update profiles set email_instant = $2 where user_id = $1", [u.id, b.emailInstant]);
     if (typeof b.emailDigest === "boolean") await db.query("update profiles set email_digest = $2 where user_id = $1", [u.id, b.emailDigest]);
     if (typeof b.telegramAlerts === "boolean") await db.query("update profiles set telegram_alerts = $2 where user_id = $1", [u.id, b.telegramAlerts]);
     if (typeof b.promosOptIn === "boolean") await db.query("update profiles set promos_opt_in = $2 where user_id = $1", [u.id, b.promosOptIn]);
@@ -229,6 +242,23 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     res.status(204).end();
   });
 
+  /**
+   * The mobile number on its own, from the onboarding summary (Profile saves it with the rest). Consent is needed
+   * for a new or changed number. If the questions are already answered, this finishes onboarding.
+   */
+  app.put("/api/account/mobile", ...write, profileLimiter, async (req, res) => {
+    const u = U(req);
+    const b = (req.body ?? {}) as { mobileNumber?: unknown; mobileConsent?: unknown };
+    const mobile = normaliseMobile(b.mobileNumber);
+    if (!mobile) { res.status(400).json({ error: "invalid_mobile" }); return; }
+    await ensureProfile(u.id);
+    const current = await one<{ mobile_number: string | null }>("select mobile_number from profiles where user_id = $1", [u.id]);
+    if (mobile !== current?.mobile_number && b.mobileConsent !== true) { res.status(400).json({ error: "mobile_consent_required" }); return; }
+    await db.query("update profiles set mobile_consent_at = case when mobile_number is distinct from $2 then now() else mobile_consent_at end, mobile_number = $2, updated_at = now() where user_id = $1", [u.id, mobile]);
+    if (isComplete(await loadContext(db, u.id))) await db.query("update profiles set onboarded_at = coalesce(onboarded_at, now()) where user_id = $1", [u.id]);
+    res.json({ profile: await profileOf(u.id) });
+  });
+
   /** Telegram: a one-time link (30 minutes). The user opens it, presses Start, and the webhook stores their chat. */
   app.post("/api/account/telegram/link", ...write, g.limiter, async (req, res) => {
     if (!notifier.telegram.enabled) { res.status(503).json({ error: "telegram_disabled" }); return; }
@@ -246,6 +276,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const u = U(req);
     const [account, profile, matches, payments, notifications, tailored, credits] = await Promise.all([
       one(`select email, name, picture, created_at as "createdAt", terms_version as "termsVersion", terms_accepted_at as "termsAcceptedAt" from users where id = $1`, [u.id]),
+      // select * includes mobile_number and mobile_consent_at, so the export carries the mobile number and its consent time.
       one("select * from profiles where user_id = $1", [u.id]),
       db.query(`select m.score, m.reasons, m.why, m.status, m.feedback, m.created_at as "createdAt", j.title, j.company, j.location, j.url
         from matches m join jobs j on j.id = m.job_id where m.user_id = $1 order by m.created_at desc`, [u.id]),
@@ -469,6 +500,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.get("/api/admin/users", g.requireUser, requireAdmin, async (_req, res) => {
     res.json({ users: await db.query(
       `select u.id, u.name, u.email, u.created_at as "createdAt", p.roles, p.got_job_at as "gotJobAt", p.home_country as "homeCountry", p.looking_for as "lookingFor",
+         p.mobile_number as "mobileNumber", p.mobile_consent_at as "mobileConsentAt", p.max_alerts_per_day as "maxAlertsPerDay",
          (select plan from subscriptions s where s.user_id = u.id and s.status = 'active' and s.current_period_end > now() order by current_period_end desc limit 1) as plan,
          (select count(*)::int from matches m where m.user_id = u.id) as matches
        from users u left join profiles p on p.user_id = u.id order by u.created_at desc limit 300`) });

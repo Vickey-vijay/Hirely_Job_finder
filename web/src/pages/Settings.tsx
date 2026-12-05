@@ -64,7 +64,7 @@ export default function Settings() {
 
   const commitLimit = async () => {
     if (limit === null || limit === p.maxAlertsPerDay) return;
-    await save("limit", { maxAlertsPerDay: limit }, `Up to ${limit} instant alerts a day`);
+    await save("limit", { maxAlertsPerDay: limit }, `Up to ${limit} Telegram alerts a day`);
     setLimit(null);
   };
 
@@ -120,9 +120,10 @@ export default function Settings() {
             <div><span>Name</span><span>{user.name}</span></div>
             <div><span>Email</span><span>{user.email}</span></div>
             <div><span>Roles</span><span>{p.roles.join(", ") || "Not set"}</span></div>
+            <div><span>Mobile</span><span>{p.mobileNumber ?? "Not added"}</span></div>
             <div><span>Resume</span><span>{p.hasResume ? `${p.resumeFilename ?? "Uploaded"}, ${fmtDate(p.resumeUploadedAt)}` : "No resume"}</span></div>
           </div>
-          <p className="hx-hint">Your name comes from how you signed in. To change your answers, open the profile editor.</p>
+          <p className="hx-hint">Your name comes from how you signed in. To change your answers or your mobile number, open the profile editor.</p>
           <div className="hx-row" style={{ justifyContent: "flex-start" }}>
             <Link className="hx-press hx-pill small" to="/welcome?review=1">Edit my answers</Link>
             {p.hasResume && <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog("resume")}>Delete my resume</button>}
@@ -134,11 +135,8 @@ export default function Settings() {
           <Row title="Pause all alerts" hint="Matches still appear on your dashboard.">
             <Toggle on={p.alertsPaused} label="Pause all alerts" disabled={busy !== null} onChange={(v) => save("paused", { paused: v }, v ? "Alerts paused" : "Alerts on")} />
           </Row>
-          <Row title="Instant email alerts" hint="New matches are bundled, at most one email every 2 hours.">
-            <Toggle on={p.emailInstant} label="Instant email alerts" disabled={busy !== null} onChange={(v) => save("email", { emailInstant: v }, v ? "Email alerts on" : "Email alerts off")} />
-          </Row>
-          <Row title="Morning summary email" hint="Sent at 9 AM in your time zone.">
-            <Toggle on={p.emailDigest} label="Morning summary email" disabled={busy !== null} onChange={(v) => save("digest", { emailDigest: v }, v ? "Summary on" : "Summary off")} />
+          <Row title="Daily summary email" hint="One email a day at 9 AM in your time zone, only when there is a new match. Change or turn it off any time.">
+            <Toggle on={p.emailDigest} label="Daily summary email" disabled={busy !== null} onChange={(v) => save("digest", { emailDigest: v }, v ? "Summary on" : "Summary off")} />
           </Row>
           {config.telegram.enabled && p.telegramConnected && (
             <Row title="Telegram alerts" hint={`Sent by ${config.telegram.botUsername ? "@" + config.telegram.botUsername : "our bot"}.`}>
@@ -146,12 +144,22 @@ export default function Settings() {
             </Row>
           )}
           <div className="hx-switch" style={{ display: "grid", gap: 10 }}>
-            <div className="txt"><b>Instant alerts per day</b><span className="hx-hint">Between 1 and 10. Currently {limit ?? p.maxAlertsPerDay}.</span></div>
-            <input className="hx-range" type="range" min={1} max={10} step={1} aria-label="Instant alerts per day" value={limit ?? p.maxAlertsPerDay}
-              disabled={busy !== null}
-              onChange={(e) => setLimit(Number(e.target.value))}
-              onPointerUp={commitLimit} onKeyUp={(e) => { if (e.key.startsWith("Arrow")) void commitLimit(); }} onBlur={commitLimit} />
+            <div className="txt"><b>Telegram alerts per day</b><span className="hx-hint">{p.maxAlertsPerDay === null ? "No limit. Each new match that qualifies is sent straight away." : `Up to ${p.maxAlertsPerDay} a day.`}</span></div>
+            <label className="hx-check">
+              <input type="checkbox" checked={p.maxAlertsPerDay === null} disabled={busy !== null}
+                onChange={(e) => save("limit", { maxAlertsPerDay: e.target.checked ? null : 10 }, e.target.checked ? "No limit on Telegram alerts" : "Up to 10 Telegram alerts a day")} />
+              <span>No limit</span>
+            </label>
+            {p.maxAlertsPerDay !== null && (
+              <input className="hx-range" type="range" min={1} max={10} step={1} aria-label="Telegram alerts per day" value={limit ?? p.maxAlertsPerDay}
+                disabled={busy !== null}
+                onChange={(e) => setLimit(Number(e.target.value))}
+                onPointerUp={commitLimit} onKeyUp={(e) => { if (e.key.startsWith("Arrow")) void commitLimit(); }} onBlur={commitLimit} />
+            )}
           </div>
+          <Row title="WhatsApp alerts" hint="Coming soon. Not available yet.">
+            <Toggle on={false} label="WhatsApp alerts, coming soon" disabled onChange={() => {}} />
+          </Row>
         </section>
 
         {config.telegram.enabled && (

@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, errorText, fmtDate, rupees, type Receipt } from "../api";
 import { AppFrame, ErrorLine, Loading } from "../components/app";
 
-const METHOD: Record<string, string> = { upi: "UPI", bank: "Bank transfer", free: "Free launch licence" };
+const METHOD: Record<string, string> = { upi: "UPI", bank: "Bank transfer", free: "Free coupon" };
 
 /** Your receipts, newest first. Each receipt opens on its own page. */
 export function ReceiptList() {

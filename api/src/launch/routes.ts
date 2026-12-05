@@ -4,9 +4,9 @@ import type { Config } from "../config.js";
 import type { Db } from "../db.js";
 import { LIVE_SQL } from "../billing.js";
 import { balance } from "../credits.js";
-import { isPlanId, type PlanId } from "../plans.js";
+import { isPlanId } from "../plans.js";
 import { BROWSER_EVENTS, cleanProps, isRouteName, optedOutByBrowser, recordEvent, recordOnce, recordRouteView } from "./analytics.js";
-import { createBatch, disableCode, listLicences, redeemCode } from "./licences.js";
+import { couponBatchInput, createBatch, disableCode, listLicences, redeemCode } from "./licences.js";
 import { toCsv } from "./csv.js";
 import { health, recordBrowserError } from "./observe.js";
 import { createOrder, grantAccess, MoneyError, receiptFor, refundGrant, revokeGrant, type Method, type Product } from "./money.js";
@@ -32,6 +32,7 @@ const normEmail = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase(
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const METHODS: Method[] = ["upi", "bank", "free"];
 const PRODUCTS: Product[] = ["basic", "plus", "pack"];
+const FEEDBACK_CATEGORIES = ["confusing", "broken", "slow", "idea", "other"] as const;
 
 /** Ids in URLs are checked before they reach the database, so a malformed id is a 404, not a server error. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,16 +99,20 @@ export function mountLaunch(app: Express, deps: LaunchDeps, g: { requireUser: Re
   });
 
   // ---------- Feedback (reviews). Never published automatically. Consent to quote is off by default. ----------
+  // "Tell us what was hard": a category, an optional rating, a comment, and the page the person was on (sent by the app).
   app.post("/api/feedback", feedbackLimiter, g.originGuard, g.requireUser, async (req, res) => {
-    const b = (req.body ?? {}) as { rating?: unknown; comment?: unknown; page?: unknown; consentQuote?: unknown };
-    const rating = typeof b.rating === "number" ? b.rating : Number(b.rating);
-    if (!Number.isInteger(rating) || rating < 1 || rating > 5) { res.status(400).json({ error: "rating_1_to_5" }); return; }
+    const b = (req.body ?? {}) as { rating?: unknown; comment?: unknown; page?: unknown; consentQuote?: unknown; category?: unknown };
+    const hasRating = b.rating !== undefined && b.rating !== null && b.rating !== "";
+    const rating = hasRating ? (typeof b.rating === "number" ? b.rating : Number(b.rating)) : null;
+    if (hasRating && (!Number.isInteger(rating) || rating! < 1 || rating! > 5)) { res.status(400).json({ error: "rating_1_to_5" }); return; }
     const comment = typeof b.comment === "string" ? b.comment.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, 1000) : "";
+    if (rating === null && !comment) { res.status(400).json({ error: "rating_or_comment" }); return; }
+    const category = typeof b.category === "string" && (FEEDBACK_CATEGORIES as readonly string[]).includes(b.category) ? b.category : "other";
     const page = isRouteName(b.page) ? b.page : "other";
     const recent = await one<{ n: string }>("select count(*)::text as n from feedback where user_id = $1 and created_at > now() - interval '1 hour'", [U(req).id]);
     if (Number(recent?.n ?? 0) >= 5) { res.status(429).json({ error: "too_many_feedback" }); return; }
-    await db.query("insert into feedback (user_id, rating, comment, page, consent_quote) values ($1, $2, $3, $4, $5)",
-      [U(req).id, rating, comment, page, b.consentQuote === true]);
+    await db.query("insert into feedback (user_id, rating, comment, page, consent_quote, category) values ($1, $2, $3, $4, $5, $6)",
+      [U(req).id, rating, comment, page, b.consentQuote === true, category]);
     res.status(201).json({ ok: true });
   });
 
@@ -273,15 +278,11 @@ export function mountLaunch(app: Express, deps: LaunchDeps, g: { requireUser: Re
   });
 
   // ---------- Admin: licences ----------
+  // Coupons: the server fills in the defaults (Plus, 30 days, no AI credits, redeem for 14 days) when a field is left out.
   app.post("/api/admin/licences", ...adminWrite, async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const labels = Array.isArray(b.labels) ? b.labels.filter((x): x is string => typeof x === "string") : [];
-    const redeemBy = typeof b.redeemBy === "string" ? new Date(b.redeemBy) : new Date(NaN);
     try {
-      const r = await createBatch(db, {
-        adminEmail: U(req).email, plan: b.plan as PlanId, days: Number(b.days), credits: b.credits === undefined ? 0 : Number(b.credits),
-        redeemBy, labels,
-      });
+      const r = await createBatch(db, couponBatchInput(b, U(req).email));
       res.status(201).json(r);
     } catch (e) {
       if (e instanceof MoneyError) { res.status(e.status).json({ error: e.code }); return; }
@@ -300,18 +301,18 @@ export function mountLaunch(app: Express, deps: LaunchDeps, g: { requireUser: Re
   app.get("/api/admin/feedback", ...admin, async (req, res) => {
     const n = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
     // freeAccess: the writer had a free launch licence. A public quote from them must say "received free access".
-    const rows = await db.query(`select f.id, f.rating, f.comment, f.page, f.consent_quote as "consentQuote", f.created_at as "createdAt", u.email,
+    const rows = await db.query(`select f.id, f.rating, f.category, f.comment, f.page, f.consent_quote as "consentQuote", f.created_at as "createdAt", u.email,
       exists (select 1 from payment_ledger l where l.user_id = f.user_id and l.method = 'free') as "freeAccess"
       from feedback f left join users u on u.id = f.user_id order by f.created_at desc limit ${n}`);
     res.json({ rows });
   });
 
   app.get("/api/admin/feedback.csv", ...admin, async (_req, res) => {
-    const rows = await db.query(`select f.created_at, f.rating, f.page, f.consent_quote, f.comment, u.email,
+    const rows = await db.query(`select f.created_at, f.rating, f.category, f.page, f.consent_quote, f.comment, u.email,
       exists (select 1 from payment_ledger l where l.user_id = f.user_id and l.method = 'free') as free_access
       from feedback f left join users u on u.id = f.user_id order by f.created_at desc`);
-    const csv = toCsv(["created_at_utc", "rating", "page", "consent_to_quote", "comment", "email", "free_access"],
-      rows.map((r) => { const x = r as Record<string, unknown>; return [x.created_at, x.rating, x.page, x.consent_quote, x.comment, x.email, x.free_access]; }));
+    const csv = toCsv(["created_at_utc", "rating", "category", "page", "consent_to_quote", "comment", "email", "free_access"],
+      rows.map((r) => { const x = r as Record<string, unknown>; return [x.created_at, x.rating, x.category, x.page, x.consent_quote, x.comment, x.email, x.free_access]; }));
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", "attachment; filename=\"feedback.csv\"");
     res.send(csv);

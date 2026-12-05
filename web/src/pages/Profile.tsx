@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { X } from "@phosphor-icons/react";
-import { api, errorText, fmtDate, type Option } from "../api";
+import { api, errorText, fmtDate, MOBILE_CONSENT_TEXT, mobileKey, type Option } from "../api";
 import { useAuth } from "../auth";
 import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
@@ -77,7 +77,8 @@ export default function Profile() {
   const { toast, say } = useApp();
   const [f, setF] = useState<null | {
     name: string; headline: string; lookingFor: string; roles: string[]; skills: string[]; locations: string[]; years: string;
-    homeCountry: string; workCountries: string[]; needsSponsorship: boolean; remotePref: string; salary: string; timezone: string; alerts: number;
+    homeCountry: string; workCountries: string[]; needsSponsorship: boolean; remotePref: string; salary: string; timezone: string;
+    alerts: number | null; mobile: string; mobileConsent: boolean;
   }>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -92,7 +93,7 @@ export default function Profile() {
       name: account.user.name ?? "", headline: p.headline ?? "", lookingFor: p.lookingFor ?? "jobs", roles: p.roles ?? [], skills: p.skills ?? [],
       locations: p.locations ?? [], years: String(p.experienceYears ?? 0), homeCountry: p.homeCountry ?? "", workCountries: p.workCountries ?? [],
       needsSponsorship: !!p.needsSponsorship, remotePref: p.remotePref ?? "any", salary: p.expectedSalary ? String(p.expectedSalary) : "",
-      timezone: p.timezone || "Asia/Kolkata", alerts: p.maxAlertsPerDay ?? 10,
+      timezone: p.timezone || "Asia/Kolkata", alerts: p.maxAlertsPerDay, mobile: p.mobileNumber ?? "", mobileConsent: false,
     });
   }, [account, f]);
 
@@ -107,6 +108,7 @@ export default function Profile() {
   const maxRoles = account.subscription ? (config.plans.find((p) => p.id === account.subscription?.plan)?.maxRoles ?? 3) : 3;
   const currency = CURRENCY[f.homeCountry] ?? "USD";
   const zones = ZONES.includes(f.timezone) ? ZONES : [f.timezone, ...ZONES];
+  const mobileChanged = mobileKey(f.mobile) !== (account.profile.mobileNumber ?? "") && f.mobile.trim() !== "";
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,6 +118,7 @@ export default function Profile() {
     if (!f.roles.length) { setError("Add at least one job role."); return; }
     if (!Number.isFinite(years) || years < 0 || years > 50) { setError("Experience must be between 0 and 50 years."); return; }
     if (!Number.isFinite(salary) || salary < 0) { setError("Salary must be a number, or empty."); return; }
+    if (mobileChanged && !f.mobileConsent) { setError("Tick the box to confirm we can use this mobile number."); return; }
     setBusy(true);
     try {
       const domain = config.domains.find((d) => f.roles.some((r) => d.roles.includes(r)))?.name ?? "";
@@ -123,6 +126,8 @@ export default function Profile() {
         name: f.name, headline: f.headline, domain, lookingFor: f.lookingFor, roles: f.roles, skills: f.skills, locations: f.locations,
         experienceYears: years, homeCountry: f.homeCountry, workCountries: f.workCountries, needsSponsorship: f.needsSponsorship,
         remotePref: f.remotePref, expectedSalary: salary, timezone: f.timezone, maxAlertsPerDay: f.alerts,
+        // The number is sent only when one is typed. A new or changed number needs the consent tick.
+        ...(f.mobile.trim() ? { mobileNumber: f.mobile, mobileConsent: f.mobileConsent } : {}),
       });
       await refresh();
       setDirty(false);
@@ -158,6 +163,17 @@ export default function Profile() {
               <label className="hx-field"><span>Name</span><input className="hx-input" value={f.name} maxLength={80} onChange={(e) => set("name", e.target.value)} /></label>
               <label className="hx-field"><span>Headline</span><input className="hx-input" value={f.headline} maxLength={120} placeholder="for example, Backend developer, 3 years in Java" onChange={(e) => set("headline", e.target.value)} /></label>
               <label className="hx-field"><span>Total experience (years)</span><input className="hx-input" type="number" min={0} max={50} step={0.5} value={f.years} onChange={(e) => set("years", e.target.value)} /></label>
+              <label className="hx-field">
+                <span>Mobile number</span>
+                <input className="hx-input" type="tel" inputMode="tel" autoComplete="tel" value={f.mobile} placeholder="+91 98765 43210" onChange={(e) => set("mobile", e.target.value)} />
+                <span className="hx-hint">Start with + and the country code. Needed to finish set-up. Your name comes from Google.</span>
+              </label>
+              {mobileChanged && (
+                <label className="hx-check">
+                  <input type="checkbox" checked={f.mobileConsent} onChange={(e) => set("mobileConsent", e.target.checked)} />
+                  <span>{MOBILE_CONSENT_TEXT}</span>
+                </label>
+              )}
               <div className="hx-field">
                 <span>Resume</span>
                 <p className="hx-hint">{account.profile.hasResume ? `${account.profile.resumeFilename ?? "Resume"}, uploaded ${account.profile.resumeUploadedAt ? fmtDate(account.profile.resumeUploadedAt) : ""}` : "No resume yet."}</p>
@@ -200,9 +216,18 @@ export default function Profile() {
             </Card>
 
             <Card title="Alerts">
-              <label className="hx-field"><span>Most job alerts a day: {f.alerts}</span>
-                <input type="range" min={1} max={10} step={1} value={f.alerts} onChange={(e) => set("alerts", Number(e.target.value))} />
-              </label>
+              <div className="hx-field">
+                <span>Telegram alerts a day</span>
+                <label className="hx-check">
+                  <input type="checkbox" checked={f.alerts === null} onChange={(e) => set("alerts", e.target.checked ? null : 10)} />
+                  <span>No limit. Each new match that qualifies is sent straight away on Telegram.</span>
+                </label>
+                {f.alerts !== null && (
+                  <label className="hx-field"><span>Up to {f.alerts} a day</span>
+                    <input type="range" min={1} max={10} step={1} aria-label="Telegram alerts a day" value={f.alerts} onChange={(e) => set("alerts", Number(e.target.value))} />
+                  </label>
+                )}
+              </div>
               <label className="hx-field"><span>Time zone for the 9 AM summary</span>
                 <select className="hx-input" value={f.timezone} onChange={(e) => set("timezone", e.target.value)}>
                   {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}

@@ -6,14 +6,21 @@ import { DataTable } from "./shared";
 
 const MAX_LABELS = 50;
 
-/** Make launch licence codes. Codes are shown once with a CSV. Only the hash is kept on the server. */
+/** Make coupons (launch licence codes). Codes are shown once with a CSV. Only the hash is kept on the server. */
+/** A datetime-local value for the moment that is `days` from now, in the browser's own time zone. */
+const inDaysLocal = (days: number) => {
+  const d = new Date(Date.now() + days * 86_400_000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
 export function AdminLicences() {
   const { toast } = useApp();
   const { config } = useAccount();
   const [plan, setPlan] = useState<PlanId>("plus");
+  // Coupon defaults: Plus, 30 days, no AI credits, redeem for 14 days (the server uses the same values if a field is left out).
   const [days, setDays] = useState("30");
   const [credits, setCredits] = useState("0");
-  const [redeemBy, setRedeemBy] = useState("");
+  const [redeemBy, setRedeemBy] = useState(() => inDaysLocal(14));
   const [labelsText, setLabelsText] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,7 +57,7 @@ export function AdminLicences() {
     const blob = new Blob([batch.csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = `launch-licences-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.href = url; a.download = `coupons-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -64,13 +71,13 @@ export function AdminLicences() {
   return (
     <div className="hx-stack" style={{ gap: 22 }}>
       <section className="hx-stack" aria-labelledby="mk-title">
-        <h2 id="mk-title" className="hx-h2">Make launch licences</h2>
-        <p className="hx-sub">Each code is free, needs no card, and never turns into a paid plan. Give each code to a named person, not a public post. Free licences give only the credits you set here, not the plan's normal AI allowance.</p>
+        <h2 id="mk-title" className="hx-h2">Make coupons</h2>
+        <p className="hx-sub">A coupon is free, needs no card, and never renews. The defaults are Plus for 30 days, no AI credits, and redeemable for 14 days. Give each coupon to a named person, not a public post.</p>
         <ErrorLine msg={error} />
         <form onSubmit={review} className="hx-card plain hx-stack" style={{ gap: 14 }}>
           <div className="hx-grid2">
             <label className="hx-field"><span>Plan</span>
-              <select className="hx-input" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}><option value="basic">Basic</option><option value="plus">Plus</option></select></label>
+              <select className="hx-input" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}><option value="plus">Plus</option><option value="basic">Basic</option></select></label>
             <label className="hx-field"><span>Days (1 to 365)</span>
               <input className="hx-input" type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} /></label>
             <label className="hx-field"><span>AI credits per code (0 to {creditCap})</span>
@@ -89,7 +96,7 @@ export function AdminLicences() {
       {batch && (
         <section className="hx-stack" aria-labelledby="once-title">
           <h2 id="once-title" className="hx-h2">Codes (shown once)</h2>
-          <div className="hx-warnbox">{batch.warning || "These codes are shown once. The CSV holds live codes. Store it somewhere private. Anyone with a code can get the licence."}</div>
+          <div className="hx-warnbox">{batch.warning || "These codes are shown once. The CSV holds live coupons. Store it somewhere private. Anyone with a code can use the coupon."}</div>
           <ul className="hx-codes">
             {batch.codes.map((c) => <li key={c.code}><b>{c.code}</b><span>{c.label}</span></li>)}
           </ul>
@@ -101,11 +108,11 @@ export function AdminLicences() {
       )}
 
       <section className="hx-stack" aria-labelledby="lst-title">
-        <h2 id="lst-title" className="hx-h2">Batches</h2>
+        <h2 id="lst-title" className="hx-h2">Coupon batches</h2>
         {list && <DataTable rows={list.batches} empty="No batches yet." hide={["codes"]} />}
       </section>
       <section className="hx-stack" aria-labelledby="codes-title">
-        <h2 id="codes-title" className="hx-h2">Codes</h2>
+        <h2 id="codes-title" className="hx-h2">Coupon codes</h2>
         {list && (
           <DataTable rows={list.codes} empty="No codes yet."
             action={(row) => (row.id && !row.disabled && !row.redeemedAt ? (

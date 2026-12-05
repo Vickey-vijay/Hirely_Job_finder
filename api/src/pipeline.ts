@@ -177,7 +177,6 @@ export function createPipeline(cfg: Config, db: Db, billing: Billing, notifier: 
         if (fresh.length) await matchNewJobs(fresh);
       }
       await notifier.runInstant();
-      await notifier.runEmailBundles();
       await notifier.runDigests();
       if (ticks % 10 === 0) {
         await billing.expireEnded();

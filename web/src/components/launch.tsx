@@ -1,7 +1,7 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { ArrowSquareOut, Copy, Gift, Star, WhatsappLogo } from "@phosphor-icons/react";
-import { api, errorText, rupees, type ManualOrder, type ManualPayStatus, type PublicConfig } from "../api";
+import { ArrowSquareOut, ChatTeardropText, Copy, Ticket, WhatsappLogo } from "@phosphor-icons/react";
+import { api, errorText, FEEDBACK_CATEGORIES, fmtDate, rupees, type FeedbackCategory, type ManualOrder, type ManualPayStatus, type PublicConfig } from "../api";
 import { useAccount } from "../account";
 import { useApp } from "./app";
 import { reportBoundary, routeName, track } from "../telemetry";
@@ -22,14 +22,14 @@ function CopyBox({ value, label }: { value: string; label: string }) {
   );
 }
 
-/* ---------- Feedback: a button on every signed-in page, and a short form ---------- */
+/* ---------- "Tell us what was hard": a button in the rail and on Home, and a short form ---------- */
 
-export function FeedbackButton() {
+export function FeedbackButton({ className = "hx-tellus", label = "Tell us what was hard" }: { className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="hx-press hx-fab" onClick={() => setOpen(true)} aria-haspopup="dialog">
-        <Star size={16} weight="fill" aria-hidden /> Feedback
+      <button type="button" className={`hx-press ${className}`} onClick={() => setOpen(true)} aria-haspopup="dialog">
+        <ChatTeardropText size={18} weight="fill" aria-hidden /> {label}
       </button>
       {open && <FeedbackDialog onClose={() => setOpen(false)} />}
     </>
@@ -40,18 +40,23 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const { toast } = useApp();
   const { account } = useAccount();
   const location = useLocation();
-  const [rating, setRating] = useState(0);
+  const [category, setCategory] = useState<FeedbackCategory | "">("");
+  const [rating, setRating] = useState(0); // optional
   const [comment, setComment] = useState("");
   const [quote, setQuote] = useState(false); // never pre-ticked: quoting is a separate, optional choice
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const page = routeName(location.pathname); // attached automatically; the person does not type it
+
+  const canSend = !!category && (rating > 0 || comment.trim().length > 0);
 
   const send = async () => {
-    if (rating < 1) { setError("Pick a rating from 1 to 5 first."); return; }
+    if (!category) { setError("Pick what kind of problem it was first."); return; }
+    if (!canSend) { setError("Add a rating or a few words so we know what happened."); return; }
     setBusy(true); setError("");
     try {
-      await api.launch.sendFeedback({ rating, comment: comment.trim() || undefined, page: routeName(location.pathname), consentQuote: quote });
-      toast("Thank you. Your feedback is sent.");
+      await api.launch.sendFeedback({ category, rating: rating || undefined, comment: comment.trim() || undefined, page, consentQuote: quote });
+      toast("Thank you. We read every one.");
       onClose();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
@@ -61,19 +66,28 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="hx-dialog wide" role="dialog" aria-modal="true" aria-labelledby="fb-title">
-        <h2 id="fb-title" className="hx-h2">How is Get Me Deployed for you?</h2>
-        <p className="hx-sub">Pick a rating. Add a comment if you like. We read every one.</p>
+        <h2 id="fb-title" className="hx-h2">Tell us what was hard</h2>
+        <p className="hx-sub">A few words is enough. We read every one. The page you are on is sent with it.</p>
         <div>
-          <span className="hx-label" id="fb-rating-label">Rating</span>
+          <span className="hx-label" id="fb-cat-label">What kind of problem?</span>
+          <div className="hx-chips" role="radiogroup" aria-labelledby="fb-cat-label" style={{ marginTop: 8 }}>
+            {FEEDBACK_CATEGORIES.map((c) => (
+              <button key={c.value} type="button" role="radio" aria-checked={category === c.value} aria-pressed={category === c.value} className="hx-press hx-chip"
+                onClick={() => setCategory(c.value)}>{c.label}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <span className="hx-label" id="fb-rating-label">Rating (optional)</span>
           <div className="hx-stars" role="group" aria-labelledby="fb-rating-label" style={{ marginTop: 8 }}>
             {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" className="hx-press hx-star" aria-pressed={rating === n} aria-label={`${n} out of 5`} onClick={() => setRating(n)}>{n}</button>
+              <button key={n} type="button" className="hx-press hx-star" aria-pressed={rating === n} aria-label={`${n} out of 5`} onClick={() => setRating(rating === n ? 0 : n)}>{n}</button>
             ))}
           </div>
         </div>
         <label className="hx-field">
-          <span>Comment (optional)</span>
-          <textarea className="hx-input hx-textarea" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="What works, what does not, what you expected" />
+          <span>What happened? (optional if you gave a rating)</span>
+          <textarea className="hx-input hx-textarea" maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="For example: I could not find where to add a coupon" />
           <span className="hx-hint">{comment.length}/1000. Do not write phone numbers, addresses or other people's details.</span>
         </label>
         <label className="hx-check">
@@ -83,8 +97,8 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
         <ErrorLineInline msg={error} />
         <div className="hx-row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="hx-press hx-pill quiet small" onClick={onClose} disabled={busy}>Not now</button>
-          <button type="button" className={`hx-press hx-pill small ${busy ? "is-busy" : ""}`} onClick={send} disabled={busy || rating < 1}>
-            {busy ? <span className="hx-spin" aria-hidden /> : null} Send feedback
+          <button type="button" className={`hx-press hx-pill small ${busy ? "is-busy" : ""}`} onClick={send} disabled={busy || !canSend}>
+            {busy ? <span className="hx-spin" aria-hidden /> : null} Send
           </button>
         </div>
       </div>
@@ -196,9 +210,9 @@ export function ManualPayPanel({ config, live }: { config: PublicConfig; live: b
   );
 }
 
-/* ---------- Free launch licence ---------- */
+/* ---------- Coupon: "Have a coupon?" on Plans, and on Home when there is no plan ---------- */
 
-export function LicenceBox() {
+export function CouponBox({ id = "coupon" }: { id?: string }) {
   const { toast } = useApp();
   const { refresh } = useAccount();
   const [code, setCode] = useState("");
@@ -210,20 +224,20 @@ export function LicenceBox() {
     setBusy(true); setError(""); setDone("");
     try {
       const r = await api.launch.redeemLicence(code.trim().toUpperCase());
-      setDone(r.text);
+      setDone(r.endsAt ? `Free coupon access, ends ${fmtDate(r.endsAt)}.` : "Free coupon access added.");
       setCode("");
       await refresh();
-      toast("Launch licence added");
+      toast("Coupon added");
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
   return (
-    <section className="hx-stack" aria-labelledby="lic-title">
-      <h2 id="lic-title" className="hx-h2"><Gift size={18} weight="fill" aria-hidden /> Have a launch licence?</h2>
-      <p className="hx-sub">A launch licence is free. We never ask for a card for it, and it never turns into a paid plan. It does not shorten a plan you already pay for.</p>
+    <section id={id} className="hx-stack" aria-labelledby="coupon-title">
+      <h2 id="coupon-title" className="hx-h2"><Ticket size={18} weight="fill" aria-hidden /> Have a coupon?</h2>
+      <p className="hx-sub">A coupon gives you free Plus access for 30 days. We never ask for a card, it never renews, and it does not shorten a plan you already pay for.</p>
       <div className="hx-card plain hx-stack" style={{ gap: 12 }}>
         <label className="hx-field">
-          <span>Licence code</span>
+          <span>Coupon code</span>
           <input className="hx-input hx-lic-input" value={code} onChange={(e) => setCode(e.target.value)} maxLength={24} autoComplete="off" spellCheck={false}
             placeholder="XXXX-XXXX-XXXX-XXXX" aria-invalid={!!error} />
         </label>
@@ -231,7 +245,7 @@ export function LicenceBox() {
         {done && <p className="hx-notice ok" role="status">{done}</p>}
         <div>
           <button type="button" className={`hx-press hx-pill small ${busy ? "is-busy" : ""}`} onClick={redeem} disabled={busy || code.trim().length < 8}>
-            {busy ? <span className="hx-spin" aria-hidden /> : null} Redeem licence
+            {busy ? <span className="hx-spin" aria-hidden /> : null} Use coupon
           </button>
         </div>
       </div>

@@ -93,7 +93,8 @@ export async function saveAnswer(db: Db, userId: string, key: unknown, raw: unkn
       [userId, ...cols.map((c) => patch[c])]);
   }
   const complete = isComplete(ctx);
-  if (complete) await db.query("update profiles set onboarded_at = coalesce(onboarded_at, now()) where user_id = $1", [userId]);
+  // Onboarding is finished only with a mobile number on file too (see PUT /api/account/mobile).
+  if (complete) await db.query("update profiles set onboarded_at = coalesce(onboarded_at, now()) where user_id = $1 and mobile_number is not null", [userId]);
   const next = nextQuestion(ctx);
   return { ok: true as const, saved: key, next: next ? present(next) : null, complete };
 }

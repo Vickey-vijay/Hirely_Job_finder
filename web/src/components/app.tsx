@@ -108,7 +108,7 @@ const NAV = [
 
 export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "wide"; children: ReactNode }) {
   const { user, signOut } = useAuth();
-  const { account } = useAccount();
+  const { account, config } = useAccount();
   const { credits } = useApp();
   const nav = useNavigate();
   const first = (user?.name || "there").split(/\s+/)[0];
@@ -120,7 +120,8 @@ export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "w
     nav("/", { replace: true });
   };
 
-  const items = user?.isAdmin ? [...NAV, { to: "/admin", label: "Admin", Icon: ShieldCheck } as const] : NAV;
+  // The admin link shows here only when ADMIN_HOST is not set. With a separate admin site, the main site has no admin link.
+  const items = user?.isAdmin && !config?.site?.adminHostConfigured ? [...NAV, { to: "/admin", label: "Admin", Icon: ShieldCheck } as const] : NAV;
 
   return (
     <div className="hx">
@@ -141,6 +142,7 @@ export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "w
               </NavLink>
             ))}
           </nav>
+          <FeedbackButton />
           <div className="hx-credits">
             {credits && credits.granted > 0 ? (
               <>
@@ -162,7 +164,25 @@ export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "w
         </aside>
         {children}
       </div>
-      {user && <FeedbackButton />}
+    </div>
+  );
+}
+
+/** The admin site (ADMIN_HOST): only the admin screens, no member navigation and no feedback button. */
+export function AdminFrame({ children }: { children: ReactNode }) {
+  const { user, signOut } = useAuth();
+  const nav = useNavigate();
+  const doSignOut = async () => { await signOut(); nav("/login", { replace: true }); };
+  return (
+    <div className="hx hx-adminhost">
+      <div className="hx-admin-window">
+        <header className="hx-admin-bar">
+          <span className="hx-brand"><i aria-hidden />Get Me Deployed admin</span>
+          <span className="hx-hint">{user?.email}</span>
+          {user && <button type="button" className="hx-press hx-pill quiet small" onClick={doSignOut}>Sign out</button>}
+        </header>
+        {children}
+      </div>
     </div>
   );
 }

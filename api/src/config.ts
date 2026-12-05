@@ -7,6 +7,11 @@ export type Config = {
   jwtSecret: string;
   databaseUrl: string; // empty = embedded dev database
   allowedOrigins: string[];
+  /**
+   * Host name of the separate admin site (ADMIN_HOST, e.g. admin.getmedeployed.in). Empty = admin stays on the main
+   * site at /admin. When set: /api/admin answers only for this Host, and the main site has no admin screens.
+   */
+  adminHost: string;
   appUrl: string; // public address of the website, used in links we send
   port: number;
   production: boolean;
@@ -45,6 +50,13 @@ export function mockPaymentsFor(cfg: Pick<Config, "billingMode" | "production" |
   if (cfg.billingMode !== "mock") return false;
   const who = email.trim().toLowerCase();
   return !cfg.production || cfg.adminEmails.includes(who) || cfg.testerEmails.includes(who);
+}
+
+/** A bare host name in lower case (no scheme, path or port), or "" when the value is not a host name. */
+export function normaliseHost(raw: string): string {
+  const h = raw.trim().toLowerCase();
+  if (!h) return "";
+  return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/.test(h) ? h : "";
 }
 
 /** Reads and validates environment. Throws with a clear message so misconfiguration fails fast. */
@@ -123,14 +135,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const aiDailyCapRs = v("AI_DAILY_CAP_RS") ? Number(v("AI_DAILY_CAP_RS")) : 300;
   if (!Number.isFinite(aiDailyCapRs) || aiDailyCapRs <= 0) problems.push("AI_DAILY_CAP_RS must be a positive number (default 300)");
 
+  const adminHost = normaliseHost(v("ADMIN_HOST"));
+  if (v("ADMIN_HOST") && !adminHost) problems.push("ADMIN_HOST must be a host name only, for example admin.getmedeployed.in");
+
   const allowedOrigins = (v("ALLOWED_ORIGINS") || "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean);
+  // The admin site's own origin is always accepted when ADMIN_HOST is set (https in production, http also in development).
+  if (adminHost) {
+    for (const o of production ? [`https://${adminHost}`] : [`https://${adminHost}`, `http://${adminHost}`]) {
+      if (!allowedOrigins.includes(o)) allowedOrigins.push(o);
+    }
+  }
   if (problems.length) throw new Error("Config error:\n - " + problems.join("\n - "));
 
   const emailList = (k: string) => v(k).toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   const adminEmails = emailList("ADMIN_EMAILS");
   const testerEmails = emailList("TESTER_EMAILS");
   return {
-    googleClientId, jwtSecret, databaseUrl, allowedOrigins,
+    googleClientId, jwtSecret, databaseUrl, allowedOrigins, adminHost,
     appUrl: (v("APP_URL") || allowedOrigins[0]).replace(/\/$/, ""),
     port: Number(v("PORT") || 4000),
     production, smtp,

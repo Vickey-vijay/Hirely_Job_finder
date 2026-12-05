@@ -8,7 +8,8 @@ export function AdminFeedback() {
   const [rows, setRows] = useState<Awaited<ReturnType<typeof api.admin.feedback>>["rows"] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api.admin.feedback(100).then((r) => setRows(r.rows)).catch((e) => setError(errorText(e))); }, []);
-  const avg = rows && rows.length ? (rows.reduce((s, r) => s + r.rating, 0) / rows.length).toFixed(1) : "-";
+  const rated = rows ? rows.filter((r) => r.rating !== null) : [];
+  const avg = rated.length ? (rated.reduce((s, r) => s + (r.rating ?? 0), 0) / rated.length).toFixed(1) : "-";
   return (
     <section className="hx-stack" aria-labelledby="fbk-title">
       <div className="hx-row">
@@ -18,16 +19,16 @@ export function AdminFeedback() {
       <p className="hx-warnbox">Quote a comment publicly only if the person ticked consent. If the person received free access, say so next to the quote. Comments can contain personal data, so do not copy them into public posts as they are.</p>
       <ErrorLine msg={error} />
       {!rows && !error && <Loading label="Loading feedback" />}
-      {rows && <p className="hx-sub">Average rating {avg} from {rows.length} responses.</p>}
+      {rows && <p className="hx-sub">Average rating {avg} from {rated.length} rated responses. {rows.length} in all.</p>}
       {rows && (
         <div className="hx-scroll">
           <table className="hx-table">
-            <thead><tr><th>Date</th><th>Rating</th><th>Comment</th><th>Page</th><th>Quote OK</th><th>Free access</th><th>Email</th></tr></thead>
+            <thead><tr><th>Date</th><th>Problem</th><th>Rating</th><th>Comment</th><th>Page</th><th>Quote OK</th><th>Free access</th><th>Email</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={7}>No feedback yet.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={8}>No feedback yet.</td></tr>}
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{fmtDate(r.createdAt)}</td><td>{r.rating}/5</td><td>{r.comment || "-"}</td><td>{r.page || "-"}</td>
+                  <td>{fmtDate(r.createdAt)}</td><td>{r.category ?? "-"}</td><td>{r.rating === null ? "-" : `${r.rating}/5`}</td><td>{r.comment || "-"}</td><td>{r.page || "-"}</td>
                   <td>{r.consentQuote ? "Yes" : "No"}</td><td>{r.freeAccess ? "Yes" : "No"}</td><td>{r.email ?? "-"}</td>
                 </tr>
               ))}

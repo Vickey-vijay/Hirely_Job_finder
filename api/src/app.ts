@@ -51,6 +51,16 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
 
+  // The admin site (ADMIN_HOST). Admin API routes answer only for that Host name; anywhere else they are a plain 404,
+  // so the main site does not reveal them. Admin also still needs an ADMIN_EMAILS session (requireAdmin).
+  // Session cookies have no Domain attribute, so they stay on the host that set them.
+  if (cfg.adminHost) {
+    app.use("/api/admin", (req, res, next) => {
+      if (req.hostname.toLowerCase() === cfg.adminHost) { next(); return; }
+      res.status(404).json({ error: "not_found" });
+    });
+  }
+
   // Browsers always send Origin on cross-site POSTs. Reject anything not from our own web app.
   const originGuard = (req: Request, res: Response, next: NextFunction) => {
     const origin = req.get("origin");

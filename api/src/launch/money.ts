@@ -170,7 +170,7 @@ export async function grantAccess(db: Db, input: GrantInput, now = new Date()): 
          values ('grant', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb) returning id, seq::text as seq`,
         [input.userId, accountEmail, input.product === "pack" ? "pack" : input.source === "licence" ? "licence" : input.product,
           effective, days || null, method, input.amountPaise, reference || null, reference || null, orderCode ? `GMD-${orderCode.slice(3)}` : null,
-          note || (input.source === "licence" ? "Launch licence" : ""), input.adminEmail, end, JSON.stringify(beforeState), JSON.stringify(afterState)]))[0];
+          note || (input.source === "licence" ? "Coupon" : ""), input.adminEmail, end, JSON.stringify(beforeState), JSON.stringify(afterState)]))[0];
     } catch (e) {
       if (isUnique(e)) throw new MoneyError("duplicate_reference", 409);
       throw e;
@@ -348,7 +348,7 @@ export async function receiptFor(db: Db, cfg: Config, ledgerId: string, userId: 
   const product = (g.product ?? "basic") as Product | "licence";
   const isPack = product === "pack";
   const paid = g.method !== "free" && g.amount_paise > 0;
-  const item = isPack ? CREDIT_PACK.name : product === "licence" ? `Launch licence (${g.effective_plan ?? "plus"})` : PRODUCT_NAME[product as Product] ?? "Get Me Deployed";
+  const item = isPack ? CREDIT_PACK.name : product === "licence" ? `Coupon, free (${g.effective_plan ?? "plus"})` : PRODUCT_NAME[product as Product] ?? "Get Me Deployed";
   return {
     title: "Receipt",
     receiptNumber: Number(g.seq),

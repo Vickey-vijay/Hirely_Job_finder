@@ -108,7 +108,8 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 |---|---|---|
 | 8.1 | Turn "Pause all alerts" on and off | Each change shows a message. The switch position matches |
 | 8.2 | Turn on "Send me occasional offers" | It turns on. It is off when you first open Settings |
-| 8.3 | Move the "Instant alerts per day" slider | The number changes and a message confirms. Values go from 1 to 10 |
+| 8.3 | Telegram alerts per day: tick "No limit" (the default), then untick it and move the slider | "No limit" is the default. Unticking shows the slider from 1 to 10, and a message confirms |
+| 8.3a | Look at "Daily summary email" and "WhatsApp alerts" | The summary says one email a day at 9 AM, only when there is a new match. WhatsApp is marked "Coming soon" and cannot be turned on |
 | 8.4 | Press "Download my data" | A JSON file downloads |
 | 8.5 | Press "Edit my answers" | The onboarding summary opens |
 | 8.6 | Press "Delete my resume" and confirm | The resume is removed. Your answers stay |
@@ -136,6 +137,9 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | 8B.4 | Choose a file with the Replace resume button | The file picker shows the pill "Choose file" style and the file name, not the browser default grey box |
 | 8B.5 | Upload a PDF over 5 MB | A plain message says the file is over 5 MB |
 | 8B.6 | Click a field and look at its border | Every text box has a visible border, including on white and grey cards |
+| 8B.7 | Type a mobile number without the + and press Save | A plain message asks for the number in international form, starting with + and the country code |
+| 8B.8 | Type +91 98765 43210, press Save without ticking the box | "Tick the box to confirm we can use this mobile number." Nothing is saved |
+| 8B.9 | Tick the box and save | "Profile saved". The number shows with the consent line above it. Saving again without changes needs no tick |
 
 ## 8C. Saved jobs
 
@@ -159,15 +163,17 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | 8D.7 | Choose "AI pack" before a plan is active | The option is disabled with a note that a plan comes first |
 | 8D.8 | After a payment is switched on by the owner | Plans shows "Manual plan, does not renew, ends on <date>" under Renewal |
 
-## 8E. Launch licence
+## 8E. Coupon
 
 | # | Step | Expected result |
 |---|---|---|
-| 8E.1 | Open Plans and look at "Have a launch licence?" | A code box with a visible border. No card is asked for |
-| 8E.2 | Type a wrong code and press Redeem | "That code is not valid." The same message for used, expired and turned-off codes |
-| 8E.3 | Redeem a valid code | "Launch licence, free, ends <date>" is shown. The plan appears in your rail |
-| 8E.4 | Try a second code on the same account | "This account already has a launch licence. One licence per account." |
+| 8E.1 | Open Plans and look at "Have a coupon?" | A code box with a visible border. No card is asked for |
+| 8E.1a | With no plan, open Home | A "Have a coupon?" button is shown next to "Choose a plan". It opens Plans at the coupon box |
+| 8E.2 | Type a wrong code and press "Use coupon" | "That code is not valid." The same message for used, expired and turned-off codes |
+| 8E.3 | Use a valid coupon | "Free coupon access, ends <date>." is shown. Plus appears in your rail and on Plans |
+| 8E.4 | Try a second coupon on the same account | "This account already has a coupon. One coupon per account." |
 | 8E.5 | Try more than 5 wrong codes in an hour | "Too many tries. Please wait an hour and try again." |
+| 8E.6 | Plans after redeeming | The plan line reads "Free coupon access, ends <date>". The coupon never renews |
 
 ## 8F. Receipts
 
@@ -179,12 +185,12 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | 8F.4 | Press Print | The browser print dialog opens |
 | 8F.5 | Open another person's receipt address | "We could not find that." No details appear |
 
-## 8G. Feedback
+## 8G. Tell us what was hard
 
 | # | Step | Expected result |
 |---|---|---|
-| 8G.1 | Press the Feedback button (bottom right; above the bottom bar on phones) | A dialog opens with five rating buttons. Send is off until you pick a rating |
-| 8G.2 | Pick 4, write a comment, leave "You may quote" unticked, press Send | "Thank you. Your feedback is sent." The dialog closes |
+| 8G.1 | Press "Tell us what was hard" in the rail (desktop) or on Home (phone). It does not cover any other button | A dialog opens asking what kind of problem: Confusing, Broken, Slow, An idea, Other. Send is off until you pick one and add a rating or some words |
+| 8G.2 | Pick "Confusing", write a few words, leave "You may quote" unticked, press Send | "Thank you. We read every one." The dialog closes. The page you were on is sent with it, not typed by you |
 | 8G.3 | Send six reviews in one hour | "You have sent a few reviews already. Thank you. Please try again later." |
 | 8G.4 | Type past 1,000 characters | The text stops at 1,000 and the counter shows 1000/1000 |
 | 8G.5 | Check the quote box | It is off when the dialog opens. Nothing is pre-ticked anywhere |
@@ -219,18 +225,43 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | # | Step | Expected result |
 |---|---|---|
 | 10.1 | Open Admin as a non-admin | You are sent to Jobs |
-| 10.2 | Open Admin as the owner | Tabs show: Overview, Grant and payments, Licences, Feedback, Analytics, Errors, Audit, Niches and sources. The tab stays when you reload (it is in the address) |
+| 10.2 | Open Admin as the owner | Tabs show: Overview, Users, Payments, Coupons, Feedback, Analytics, Error log, Audit log, Job sources and niches. The tab stays when you reload (it is in the address) |
+| 10.2a | Users | Every person, with the mobile number shown in its own column. Nothing else about the number is shown |
 | 10.3 | Niches and sources: press "Mark added" and confirm | A message says whether the person was emailed |
 | 10.4 | Grant and payments: look up a test account | Plan, end date, AI credits and the ledger rows show |
 | 10.5 | Grant: fill the form and press "Review and confirm" | A dialog shows email, product, days and amount. Grant stays off until you type the email exactly |
 | 10.6 | Grant with method "Cash" | Cash is not offered in the list |
 | 10.7 | Grant with UPI and a reference that is not 12 digits | A plain message asks for the 12-digit reference. Nothing is granted |
-| 10.8 | Licences: make a batch of codes | The dialog states the count, days, credits and the time. After confirming, the codes show once with a warning. "Download CSV" saves a file. Clearing the screen hides the codes |
+| 10.8 | Coupons: make a batch with only the labels filled in | Plan is Plus, days 30, AI credits 0, and "Redeem by" is 14 days ahead. The dialog states the count, days, credits and the time. After confirming, the codes show once with a warning. "Download CSV" saves a file. Clearing the screen hides the codes |
 | 10.9 | Licences: type more than 50 labels | The button stays off |
 | 10.10 | Feedback: the list and CSV | Rows show rating, comment, page, quote consent and free access. The CSV downloads |
 | 10.11 | Analytics: the numbers | Totals, active users, signups per day, funnel, features, plan mix and revenue show as tables and numbers. No chart |
 | 10.12 | Errors and Audit | Errors show the scrubbed message and the request id. Audit shows each grant, revoke, refund and licence action |
 | 10.13 | Sign in as a non-admin and open /admin | You are sent to Jobs |
+| 10.14 | Admin host (only when ADMIN_HOST is set): open the admin address | Only the sign-in and the admin screens. No member tabs, no Feedback button, no Pricing or About links |
+| 10.15 | Admin host: sign in as a non-admin | "This account is not an admin." and a Sign out button. No data |
+| 10.16 | Main site (only when ADMIN_HOST is set): look for an Admin link, then open /admin | There is no Admin link. /admin goes to the home page |
+| 10.17 | Admin host: open the owner's API address in the browser (for example /api/admin/users) | A plain "not_found" or "unauthenticated" answer, never data |
+
+## 11. Founder changes (December 2026): automated checks
+
+Run these before a release. Both must pass with no skipped tests.
+
+| Check | Command | Expected |
+|---|---|---|
+| API tests (alerts, mobile, coupons, admin host, feedback, and all earlier tests) | `cd api && npm test` | All tests pass. The founder tests are in `api/test/founder.test.ts` and `api/test/alerts.test.ts` |
+| API types | `cd api && npx tsc --noEmit` | No output |
+| Web build | `cd web && npm run build` | Build succeeds |
+
+What the new tests cover:
+
+- **One summary email a day**: sent once at 09:00 in the person's time zone, covering the new matches from the past 24 hours, capped at 10 with "and N more in your dashboard", with a link to Settings. No email on a day with no new match, and none if the person turned it off.
+- **Telegram**: each qualifying match goes out on the next pass, with no daily limit unless set. A 429 from Telegram is retried after the wait it asks for. One chat is never sent faster than one message every 1.1 seconds.
+- **Mobile number**: validated to international form; required to finish onboarding; consent needed for a new number; exported; removed with the account; never in logs, analytics, error records or the audit log.
+- **Coupons**: the defaults (Plus, 30 days, no AI credits, redeem for 14 days) are filled in by the server when the admin leaves them out.
+- **Admin host**: `/api/admin` answers only for the admin host name, and only to the owner. The main host gets a 404 even with an owner session. The session cookie has no Domain. The admin origin is accepted. With ADMIN_HOST empty, behaviour is unchanged.
+
+For the visual check, walk the changed screens at 1920 px wide and at 375 px wide, in light and dark. The Playwright check used during the build is a developer tool and is not part of this repo.
 
 ## How to report a bug
 

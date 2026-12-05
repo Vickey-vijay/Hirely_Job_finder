@@ -1,56 +1,89 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, errorText, fmtDate, rupees } from "../api";
-import { AppFrame, ConfirmDialog, ErrorLine, Loading, useApp } from "../components/app";
+import { useAccount } from "../account";
+import { AdminFrame, AppFrame, ConfirmDialog, ErrorLine, Loading, useApp } from "../components/app";
 import { AdminPayments } from "./admin/AdminPayments";
 import { AdminLicences } from "./admin/AdminLicences";
 import { AdminAnalytics, AdminAudit, AdminErrors, AdminFeedback } from "./admin/AdminInsights";
 
 type Status = "open" | "added" | "all";
-type Tab = "overview" | "payments" | "licences" | "feedback" | "analytics" | "errors" | "audit" | "supply";
+type Tab = "overview" | "users" | "payments" | "licences" | "feedback" | "analytics" | "errors" | "audit" | "supply";
 
 const TABS: [Tab, string][] = [
-  ["overview", "Overview"], ["payments", "Grant and payments"], ["licences", "Licences"], ["feedback", "Feedback"],
-  ["analytics", "Analytics"], ["errors", "Errors"], ["audit", "Audit"], ["supply", "Niches and sources"],
+  ["overview", "Overview"], ["users", "Users"], ["payments", "Payments"], ["licences", "Coupons"], ["feedback", "Feedback"],
+  ["analytics", "Analytics"], ["errors", "Error log"], ["audit", "Audit log"], ["supply", "Sources and niches"],
 ];
 
-/** Owner-only. Every tab is a server-checked screen; the tab only changes what is shown. */
+/**
+ * Owner-only. Every tab is a server-checked screen; the tab only changes what is shown.
+ * On the admin site (ADMIN_HOST) the screens sit in AdminFrame with no member navigation. On the main site they sit in AppFrame.
+ */
 export default function Admin() {
+  const { config } = useAccount();
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") as Tab | null;
   const tab: Tab = TABS.some(([t]) => t === raw) ? (raw as Tab) : "overview";
   const go = (t: Tab) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
+  const body = (
+    <main className="hx-main" aria-labelledby="adm-title">
+      <header><h1 id="adm-title" className="hx-h1">Admin</h1></header>
+      <div className="hx-seg wrap" role="tablist" aria-label="Admin sections">
+        {TABS.map(([t, label]) => (
+          <button key={t} type="button" role="tab" className="hx-press" aria-selected={tab === t} aria-pressed={tab === t} onClick={() => go(t)}>{label}</button>
+        ))}
+      </div>
+      {tab === "overview" && <Overview />}
+      {tab === "users" && <Users />}
+      {tab === "payments" && <AdminPayments />}
+      {tab === "licences" && <AdminLicences />}
+      {tab === "feedback" && <AdminFeedback />}
+      {tab === "analytics" && <AdminAnalytics />}
+      {tab === "errors" && <AdminErrors />}
+      {tab === "audit" && <AdminAudit />}
+      {tab === "supply" && <Supply />}
+    </main>
+  );
+
+  return config?.site?.onAdminHost ? <AdminFrame>{body}</AdminFrame> : <AppFrame variant="wide">{body}</AppFrame>;
+}
+
+/** Every signed-up person, with their mobile number (shown to the owner only). */
+function Users() {
+  const [users, setUsers] = useState<any[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api.admin.users().then((r) => setUsers(r.users)).catch((e) => setError(errorText(e))); }, []);
+  if (!users && !error) return <Loading label="Loading users" />;
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="adm-title">
-        <header><h1 id="adm-title" className="hx-h1">Admin</h1></header>
-        <div className="hx-seg wrap" role="tablist" aria-label="Admin sections">
-          {TABS.map(([t, label]) => (
-            <button key={t} type="button" role="tab" className="hx-press" aria-selected={tab === t} aria-pressed={tab === t} onClick={() => go(t)}>{label}</button>
-          ))}
-        </div>
-        {tab === "overview" && <Overview />}
-        {tab === "payments" && <AdminPayments />}
-        {tab === "licences" && <AdminLicences />}
-        {tab === "feedback" && <AdminFeedback />}
-        {tab === "analytics" && <AdminAnalytics />}
-        {tab === "errors" && <AdminErrors />}
-        {tab === "audit" && <AdminAudit />}
-        {tab === "supply" && <Supply />}
-      </main>
-    </AppFrame>
+    <section className="hx-stack" aria-labelledby="users-title">
+      <ErrorLine msg={error} />
+      <h2 id="users-title" className="hx-h2">Users ({users?.length ?? 0})</h2>
+      <p className="hx-hint">Mobile numbers are shown here only, for the owner. They are never written to logs.</p>
+      <div className="hx-scroll">
+        <table className="hx-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Joined</th><th>Plan</th><th>Roles</th><th className="num">Matches</th></tr></thead>
+          <tbody>
+            {(users ?? []).map((u) => (
+              <tr key={u.id}>
+                <td>{u.name}</td><td>{u.email}</td><td>{u.mobileNumber ?? "-"}</td><td>{fmtDate(u.createdAt)}</td><td>{u.plan ?? "no plan"}</td>
+                <td>{(u.roles ?? []).join(", ") || "-"}</td><td className="num">{u.matches}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
 function Overview() {
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
   const [ai, setAi] = useState<Awaited<ReturnType<typeof api.admin.ai>> | null>(null);
-  const [users, setUsers] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([api.admin.overview(), api.admin.ai(), api.admin.users()])
-      .then(([o, a, u]) => { setOverview(o); setAi(a); setUsers(u.users); })
+    Promise.all([api.admin.overview(), api.admin.ai()])
+      .then(([o, a]) => { setOverview(o); setAi(a); })
       .catch((e) => setError(errorText(e)));
   }, []);
   const o = overview ?? {};
@@ -77,21 +110,6 @@ function Overview() {
         <section className="hx-card plain hx-stack" aria-labelledby="ai-title" style={{ gap: 8 }}>
           <h2 id="ai-title" className="hx-h2">AI spend this month ({ai.month})</h2>
           <p className="hx-sub">{rupees(ai.spentRs * 100)} of a {rupees(ai.ceilingRs * 100)} ceiling. {ai.activeCreditUsers} people hold credits. {ai.paused ? "AI is paused for this month." : "AI is running."}</p>
-        </section>
-      )}
-      {users && (
-        <section className="hx-stack" aria-labelledby="users-title">
-          <h2 id="users-title" className="hx-h2">Latest users ({users.length})</h2>
-          <div className="hx-scroll">
-            <table className="hx-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Plan</th><th className="num">Matches</th></tr></thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{fmtDate(u.createdAt)}</td><td>{u.plan ?? "no plan"}</td><td className="num">{u.matches}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </section>
       )}
     </div>

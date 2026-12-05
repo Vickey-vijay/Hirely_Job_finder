@@ -4,24 +4,26 @@ import { useAccount } from "../account";
 import { useAuth } from "../auth";
 import { rupees, type Plan, type PublicConfig } from "../api";
 
-/** Header and footer for pages anyone can open. */
+/** Header and footer for pages anyone can open. On the admin site only the brand and sign-in show. */
 export function PublicFrame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const { user } = useAuth();
+  const { config } = useAccount();
+  const adminSite = !!config?.site?.onAdminHost;
   return (
     <div className="hx hx-public">
       <div className="hx-site" style={wide ? { width: "min(1180px, calc(100% - 32px))" } : undefined}>
         <header className="hx-topnav">
-          <Link to="/" className="hx-brand"><i aria-hidden />Get Me Deployed</Link>
+          <Link to="/" className="hx-brand"><i aria-hidden />{adminSite ? "Get Me Deployed admin" : "Get Me Deployed"}</Link>
           <nav className="hx-navlinks" aria-label="Site">
-            <Link to="/pricing">Pricing</Link>
-            <Link to="/about">About</Link>
+            {!adminSite && <Link to="/pricing">Pricing</Link>}
+            {!adminSite && <Link to="/about">About</Link>}
             {user
               ? <Link to="/jobs" className="hx-pill small">Open my jobs</Link>
               : <Link to="/login" className="hx-pill small">Sign in</Link>}
           </nav>
         </header>
         <main>{children}</main>
-        <Footer />
+        {!adminSite && <Footer />}
       </div>
     </div>
   );

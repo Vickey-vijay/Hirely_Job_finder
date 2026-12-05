@@ -19,8 +19,9 @@ export const PLANS: Record<PlanId, Plan> = {
       "1 niche (a job role), switch any time",
       "Jobs in the countries you choose, not only India",
       "Every match scored 1 to 10 with reasons",
-      "Instant Telegram alerts; email alerts bundled at most every 2 hours",
-      "Morning summary at 9 AM in your time zone",
+      "Telegram alerts as soon as a match qualifies, no daily limit by default",
+      "One email summary a day at 9 AM in your time zone",
+      "WhatsApp alerts: coming soon",
       "20 AI credits once, valid 14 days, for the Resume Check and Build Score",
     ],
   },
@@ -40,26 +41,30 @@ export const PLAN_ORDER: PlanId[] = ["basic", "plus"];
 export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && Object.hasOwn(PLANS, v);
 export const planRank = (p: PlanId) => PLAN_ORDER.indexOf(p);
 
-/** Morning summary: 09:00 in the user's own time zone. */
+/** Daily email summary: 09:00 in the user's own time zone, one email a day at most. */
 export const DIGEST_MINUTES_LOCAL = 9 * 60;
 
-/** Instant alerts per user per local day can be set from 1 to this many. The default is 5. */
+/**
+ * Telegram alerts per user per local day. null = no limit (the default). When set, 1 to 10.
+ * The limit is for Telegram only: email is one summary a day, and WhatsApp is coming soon.
+ */
 export const ALERTS_PER_DAY_MIN = 1;
 export const ALERTS_PER_DAY_MAX = 10;
-export const ALERTS_PER_DAY_DEFAULT = 10;
 
 /** Only matches at or above this score are sent as alerts. Lower ones stay on the dashboard. */
 export const NOTIFY_MIN_SCORE = 6;
 export const STORE_MIN_SCORE = 5;
-/** The morning summary lists at most this many jobs. */
-export const DIGEST_MAX_JOBS = 5;
-/** New-match emails are bundled: at most one email every this many minutes. Telegram is immediate. */
-export const EMAIL_BUNDLE_MINUTES = 120;
+/** The daily summary lists at most this many jobs; the rest are "and N more in your dashboard". */
+export const DIGEST_MAX_JOBS = 10;
 
-/** Clamps a user-supplied daily limit into 1..10. Anything that is not a number falls back to the default. */
-export function clampAlertsPerDay(v: unknown): number {
-  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-  if (!Number.isFinite(n)) return ALERTS_PER_DAY_DEFAULT;
+/**
+ * Reads a daily Telegram limit from a request. null, "" or "none" = no limit. A number is clamped to 1..10.
+ * Anything that is not a number counts as no limit.
+ */
+export function clampAlertsPerDay(v: unknown): number | null {
+  if (v === null || v === undefined || v === "" || v === "none") return null;
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return null;
   return Math.min(ALERTS_PER_DAY_MAX, Math.max(ALERTS_PER_DAY_MIN, Math.round(n)));
 }
 

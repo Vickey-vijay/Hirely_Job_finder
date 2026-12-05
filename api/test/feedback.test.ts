@@ -41,7 +41,7 @@ test("profile page: saves salary and cities, keeps saved jobs, and the set-up su
       ids.push(m.id);
     }
     const body = { name: "Prof Two", roles: ["Software Engineer"], skills: ["Python"], locations: ["Pune", "My Town"], experienceYears: 4, homeCountry: "IN", workCountries: ["IN"],
-      needsSponsorship: false, remotePref: "any", lookingFor: "jobs", expectedSalary: 2000000, timezone: "Asia/Kolkata", maxAlertsPerDay: 7 };
+      needsSponsorship: false, remotePref: "any", lookingFor: "jobs", expectedSalary: 2000000, timezone: "Asia/Kolkata", maxAlertsPerDay: 7, mobileNumber: "+919876543210", mobileConsent: true };
     const r = await p.send("PUT", "/api/profile", body);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.profile.expectedSalary, 2000000);
@@ -99,7 +99,7 @@ test("alerts: the default is 10 a day and set-up never asks; salary preference i
   const h = await startHarness(ENV);
   try {
     const p = await h.user("alerts10@example.com", "Ten");
-    assert.equal((await p.send("GET", "/api/account")).body.profile.maxAlertsPerDay, 10);
+    assert.equal((await p.send("GET", "/api/account")).body.profile.maxAlertsPerDay, null, "no limit by default");
     const keys = (await p.send("GET", "/api/intake")).body.questions.map((q: { key: string }) => q.key);
     assert.ok(!keys.includes("max_alerts_per_day"));
     assert.ok(keys.includes("expected_salary"));

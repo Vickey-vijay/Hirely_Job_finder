@@ -60,9 +60,9 @@ export function Terms() {
       <p>AI credits are a usage allowance for AI features. They are not money, cannot be exchanged, and have an expiry date shown in your account. If we change a price we will tell you by email before it applies to your next payment.</p>
       <h2>5. Payment and renewal</h2>
       <p>You can pay in two ways. <b>Pay by WhatsApp and UPI</b> (for people in India): you pay the UPI ID shown, quoting your order code, and we switch the plan on by hand after we see the payment in our bank or UPI app. A plan paid this way does not renew by itself. It ends on the date shown, and you pay again to continue. <b>Card payment</b> through Razorpay is not switched on yet. When it opens, a monthly plan renews automatically until you stop renewal in Settings or on the plans page. Full details are in our <Link className="hx-link" to="/refunds">Refund and Cancellation Policy</Link>, which forms part of these terms.</p>
-      <p>A <b>launch licence</b> is free. We never ask for a card for it, it never converts into a paid plan, and it never shortens a plan you already pay for. Receiving free access is not a condition of any review, and any review of free access must say that the person received it free.</p>
+      <p>A <b>coupon</b> is free. We never ask for a card for it, it never renews, and it never shortens a plan you already pay for. Receiving free access is not a condition of any review, and any review of free access must say that the person received it free.</p>
       <h2>6. Alerts</h2>
-      <p>We send email alerts (bundled, at most one email every 2 hours), an optional morning summary, and Telegram alerts only after you connect our bot yourself. WhatsApp alerts are coming soon and are not available yet. You set how many instant alerts you get a day (1 to 10).</p>
+      <p>We send Telegram alerts as soon as a new match qualifies, after you connect our bot yourself. Telegram has no daily limit unless you set one. We also send one email summary a day at 9 AM in your time zone, and only when there is a new match. You can change or turn off the summary in Settings. WhatsApp alerts are coming soon and are not available yet.</p>
       <h2>7. Acceptable use</h2>
       <p>Do not resell the alerts, copy our data in bulk, share your account, or try to break or overload the service. We may suspend an account that does.</p>
       <h2>8. Liability</h2>
@@ -83,12 +83,13 @@ export function Privacy() {
       <h2>What we collect and why</h2>
       <ul>
         <li><b>Name, email and profile photo</b> (from Google sign-in or the email you type): to create your account and sign you in.</li>
+        <li><b>Mobile number</b>: to contact you about your account and, when they are ready, WhatsApp alerts. You give it with a consent tick. You can change it in Profile. It is included in your data download, removed when you delete your account, and never written to logs or analytics.</li>
         <li><b>Telegram chat ID</b>: given by Telegram when you connect our bot, used only to send the alerts you asked for. Disconnecting deletes it.</li>
         <li><b>Job preferences</b> (roles, skills, places, experience, time zone) and <b>the text of your resume</b>: to match jobs to you and, with AI credits, to write checks and tailored resumes. We store the extracted text, not the uploaded file.</li>
         <li><b>Activity</b> (matches, jobs you marked as applied or not for you, feedback): to improve your matches.</li>
         <li><b>Payment records</b> (plan, amount, date, receipt number, and the UPI or bank reference): to give you access and meet tax and accounts rules. Card details are entered on Razorpay's pages and never reach our servers.</li>
         <li><b>Feature records</b>: which features you use, such as saving or applying to a job, linked to your account, to fix problems and improve the product. We do not record your IP address, your full browser details, web addresses with query strings, or free text. Turn this off in Settings at any time. Your browser's Do Not Track or Global Privacy Control setting also stops it.</li>
-        <li><b>Feedback you send</b>: your rating and comment. Quoting a comment publicly needs your separate, optional consent.</li>
+        <li><b>Feedback you send</b>: the kind of problem, an optional rating, your comment and the page you were on. Quoting a comment publicly needs your separate, optional consent.</li>
         <li><b>Error reports</b>: when the site fails, a page name and a short message with emails and tokens removed. They do not include your name or email.</li>
         <li><b>AI chat messages and AI results</b>: to answer you and to keep your credit balance correct.</li>
       </ul>
@@ -96,7 +97,7 @@ export function Privacy() {
       <ul>
         <li><b>Razorpay</b>: payments.</li>
         <li><b>Telegram</b>: delivery of Telegram alerts to your chat, if you connect it.</li>
-        <li><b>Our email delivery provider</b>: sign-in codes and email alerts.</li>
+        <li><b>Our email delivery provider</b>: sign-in codes and the daily summary email.</li>
         <li><b>Anthropic (the Claude AI service)</b>: only when you use AI features (resume check and Build Score, tailored resume, best-jobs pick, and Ask the team). For each request we send the resume text from your profile, your target role or your message, and, for a tailored resume, the job title, company and job description. For the best-jobs pick we send a short list of jobs from your matches. We do not send your name, email or account ID. Anthropic returns the result to us.</li>
         <li><b>WhatsApp (Meta)</b>: only if you message us there. Their handling of messages is governed by their own terms.</li>
         <li><b>Our hosting provider</b>: the servers where the service runs. Our servers are hosted in [COUNTRY: to be named before launch]. Some providers process data outside India.</li>
@@ -109,7 +110,7 @@ export function Privacy() {
         <li><b>Server logs</b> (request, status and time, with no names, emails or tokens): 14 days. Web server access logs, which hold IP addresses, are rotated at 14 days.</li>
         <li><b>Payment records</b> (receipts, amounts, dates, UPI or bank references): at least 8 years, because tax and accounts rules require it.</li>
       </ul>
-      <p>When you delete your account, your profile, resume text, matches, feedback and feature records are erased from our database straight away and from backups within 30 days. Payment records are kept, but your name and email are removed from them. Only the amount, date, receipt number and reference remain.</p>
+      <p>When you delete your account, your profile, resume text, mobile number, matches, feedback and feature records are erased from our database straight away and from backups within 30 days. Payment records are kept, but your name and email are removed from them. Only the amount, date, receipt number and reference remain.</p>
       <h2>Your choices and rights</h2>
       <ul>
         <li>See and change your answers in Settings and the profile editor.</li>
@@ -138,7 +139,7 @@ export function Refunds() {
       <h2>The short version (WhatsApp and UPI payments)</h2>
       <ul>
         <li>Full refund within 7 days of payment, if you have used no AI credits.</li>
-        <li>Used AI credits are not refundable. Launch licences are free, so there is nothing to refund.</li>
+        <li>Used AI credits are not refundable. Coupons are free, so there is nothing to refund.</li>
         <li>Refunds go back only to the same UPI ID or bank account that paid, within 7 working days.</li>
         <li>Got a job? Tap "I got a job" in Settings and alerts and renewal stop straight away.</li>
       </ul>

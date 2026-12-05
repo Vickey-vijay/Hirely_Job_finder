@@ -50,6 +50,10 @@ test("intake: answer each question, see the next one, and finish with a complete
     next = (await p.send("GET", "/api/intake/next")).body;
     assert.equal(next.complete, true);
     assert.equal(next.next, null);
+    // Founder change: the questions alone do not finish onboarding. The mobile number is needed too.
+    assert.equal((await p.send("GET", "/api/account")).body.profile.onboardedAt, null, "not onboarded before a mobile number");
+    assert.equal((await p.send("PUT", "/api/account/mobile", { mobileNumber: "+919876543210" })).body.error, "mobile_consent_required");
+    assert.equal((await p.send("PUT", "/api/account/mobile", { mobileNumber: "+919876543210", mobileConsent: true })).status, 200);
     const acc = (await p.send("GET", "/api/account")).body;
     assert.ok(acc.profile.onboardedAt, "profile is onboarded");
     assert.deepEqual(acc.profile.roles, ["Data Analyst"]);

@@ -401,7 +401,6 @@ textarea.hx-input { padding: 12px 14px; }
 .hx-stars { display: flex; gap: 8px; flex-wrap: wrap; }
 .hx-star { width: 50px; height: 50px; border-radius: 50%; border: 0; background: var(--card); color: var(--ink); font: 800 17px "Nunito", sans-serif; display: grid; place-items: center; cursor: pointer; }
 .hx-star[aria-pressed="true"] { background: var(--pill); color: var(--pill-ink); }
-.hx-fab { position: fixed; right: 18px; bottom: 18px; z-index: 40; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; background: var(--pill); color: var(--pill-ink); font: 800 13.5px "Nunito", sans-serif; border: 0; cursor: pointer; box-shadow: 0 16px 30px -16px var(--shade); }
 .hx-dialog.wide { width: min(620px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .hx-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .hx-grid2 > .full { grid-column: 1 / -1; }
@@ -409,8 +408,19 @@ textarea.hx-input { padding: 12px 14px; }
 .hx-lic-input { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; }
 @media (max-width: 960px) {
   .hx-grid2 { grid-template-columns: 1fr; }
-  /* Phones: Feedback sits in the top corner (not over the bottom tabs or the main call to action), and the floating pet is hidden. */
-  .hx-fab { top: calc(8px + env(safe-area-inset-top)); bottom: auto; right: 10px; padding: 7px 12px; font-size: 12.5px; }
+  /* Phones: the floating pet is hidden so it does not cover buttons. Feedback is a button on Home. */
   body .pet-wrap { display: none; }
   .hx-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* "Tell us what was hard": a rail button on desktop. Phones use the button on Home, so it does not cover the bottom tabs. */
+.hx-tellus { display: flex; align-items: center; gap: 10px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border-radius: 16px; background: transparent; color: var(--rail-ink); font: 800 13.5px "Nunito", sans-serif; text-align: left; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); cursor: pointer; }
+@media (max-width: 960px) { .hx-tellus { display: none; } }
+
+/* The admin site (ADMIN_HOST): one panel with its own bar, and no member navigation. */
+.hx-adminhost { align-items: start; }
+.hx-admin-window { width: min(1180px, 100%); margin: 0 auto; min-height: 80vh; background: var(--window); border-radius: 40px; display: flex; flex-direction: column; overflow: hidden; }
+.hx-admin-window > .hx-main { overflow: visible; flex: 1; }
+.hx-admin-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 26px; background: var(--rail); color: var(--rail-ink); }
+.hx-admin-bar .hx-brand, .hx-admin-bar .hx-hint { color: var(--rail-ink); }
+@media (max-width: 960px) { .hx-admin-window { border-radius: 0; min-height: 100dvh; } .hx-adminhost { padding: 0; } }

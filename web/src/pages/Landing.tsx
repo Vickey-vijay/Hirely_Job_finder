@@ -8,7 +8,8 @@ const FAQ = [
   ["Is this a job board?", "No. Get Me Deployed reads your resume, watches company career boards, and shows you only the openings that fit your niche, scored 1 to 10 with the reasons. You apply on the company's own site."],
   ["What is the score?", "A rule-based fit score from 1 to 10 that compares the job with your roles, skills, places and experience. It is our estimate, not the employer's view."],
   ["Which countries and jobs do you cover?", "The company boards we are connected to, in the countries shown on your profile. Coverage grows as we add boards. A job we do not cover yet simply does not appear."],
-  ["Do I need to pay before I see anything?", "You can finish your profile and see how many open jobs fit before you pay. Paying turns on alerts and new-match emails."],
+  ["Do I need to pay before I see anything?", "You can finish your profile and see how many open jobs fit before you pay. Paying turns on alerts: Telegram alerts as soon as a match qualifies, and one email summary a day."],
+  ["Is there a free option?", "Some people get a coupon from us. A coupon gives Plus for 30 days, with no card and no renewal. Enter it under Have a coupon? on the Plans page."],
   ["What are AI credits?", "An optional extra for Basic and Plus. The resume check with Build Score, tailored resumes, the best-jobs pick and chat each use credits. You can see your balance and expiry date at all times."],
 ];
 
@@ -64,7 +65,7 @@ export default function Landing() {
         )}
 
         <section aria-labelledby="msg-title" className="hx-notice">
-          <b id="msg-title">WhatsApp alerts: coming soon.</b> Telegram and email alerts work today.
+          <b id="msg-title">Alerts today:</b> Telegram alerts as soon as a match qualifies, and one email summary a day at 9 AM. <b>WhatsApp alerts: coming soon.</b>
         </section>
 
         <section aria-labelledby="faq-title" className="hx-stack hx-faq">

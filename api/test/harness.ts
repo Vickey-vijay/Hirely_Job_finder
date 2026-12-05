@@ -32,7 +32,7 @@ export function fakeLlm(respond: (call: ModelCall) => string = () => "{}", usage
   return { llm, calls };
 }
 
-export async function startHarness(extraEnv: Record<string, string> = {}, opts: { llm?: Llm | null } = {}) {
+export async function startHarness(extraEnv: Record<string, string> = {}, opts: { llm?: Llm | null; telegram429?: number } = {}) {
   const cfg: Config = loadConfig({ ...BASE_ENV, ...extraEnv });
   const pg = new PGlite();
   const db: Db = {
@@ -51,10 +51,18 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
     },
   };
   const tg: TgCall[] = [];
+  /** Telegram answers 429 this many times before it accepts a message (tests the retry). */
+  let tg429Left = opts.telegram429 ?? 0;
+  /** Waits are recorded, not slept, so pacing can be checked without real delays. */
+  const sleeps: number[] = [];
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("api.telegram.org")) {
       tg.push({ method: url.split("/").pop() ?? "", body: typeof init?.body === "string" ? init.body : "[form]" });
+      if (tg429Left > 0) {
+        tg429Left--;
+        return new Response(JSON.stringify({ ok: false, error_code: 429, description: "Too Many Requests: retry after 2", parameters: { retry_after: 2 } }), { status: 429, headers: { "Content-Type": "application/json" } });
+      }
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     if (url.includes("razorpay.com")) {
@@ -63,7 +71,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
     throw new Error("network disabled in tests: " + url);
   }) as typeof fetch;
   const billing = createBilling(cfg, db, fakeFetch);
-  const notifier = createNotifier(cfg, db, mailer, fakeFetch);
+  const notifier = createNotifier(cfg, db, mailer, fakeFetch, { sleep: async (ms) => { sleeps.push(ms); } });
   const pipeline = createPipeline(cfg, db, billing, notifier);
   const llm = opts.llm === undefined ? null : opts.llm;
   const app = createApp({
@@ -104,7 +112,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
   };
 
   const h = {
-    cfg, db, mails, tg, llm, pipeline, notifier, billing, browser, url,
+    cfg, db, mails, tg, sleeps, llm, pipeline, notifier, billing, browser, url,
     /** Signs in a new browser as this email and returns it. */
     async user(email: string, name?: string) {
       const b = browser();
@@ -133,6 +141,8 @@ export const PROFILE = {
   roles: ["Data Analyst"], skills: ["SQL", "Excel", "Power BI"], locations: ["Chennai"], remoteOk: true, remotePref: "any",
   experienceYears: 2, headline: "Analyst", domain: "Data & Analytics", homeCountry: "IN", workCountries: ["IN"], lookingFor: "jobs",
   timezone: "Asia/Kolkata", maxAlertsPerDay: 5,
+  // Finishing onboarding needs a mobile number (founder change, Dec 2026). Tests that save a profile give one.
+  mobileNumber: "+919876543210", mobileConsent: true,
 };
 
 /** Adds a job row under a board source. countries/scope/job_type are given directly so tests control them. */

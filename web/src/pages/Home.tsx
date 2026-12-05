@@ -5,12 +5,13 @@ import { api, errorText, fmtDate, type Dashboard } from "../api";
 import { useAuth } from "../auth";
 import { useAccount } from "../account";
 import { AppFrame, CreditRing, CreditsSummary, ErrorLine, Loading, useApp } from "../components/app";
+import { FeedbackButton } from "../components/launch";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
 
 export default function Home() {
   const { user } = useAuth();
-  const { account } = useAccount();
+  const { account, config } = useAccount();
   const { credits } = useApp();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
@@ -45,10 +46,11 @@ export default function Home() {
         <header>
           <div>
             <h1 id="home-title" className="hx-h1">Good to see you, {first}</h1>
-            <p className="hx-sub">{p.alertsPaused ? "Your alerts are paused." : sub ? `Your alerts are on, up to ${p.maxAlertsPerDay} a day.` : "Alerts start when you choose a plan."}</p>
+            <p className="hx-sub">{p.alertsPaused ? "Your alerts are paused." : sub ? `Your alerts are on. Telegram alerts come as soon as a match qualifies${p.maxAlertsPerDay ? `, up to ${p.maxAlertsPerDay} a day` : ""}. One email summary a day.` : "Alerts start when you choose a plan."}</p>
           </div>
           <div className="hx-row" style={{ justifyContent: "flex-end" }}>
-            {user?.isAdmin && <Link to="/admin" className="hx-press hx-pill quiet small"><ShieldCheck size={16} weight="fill" aria-hidden /> Admin</Link>}
+            {user?.isAdmin && !config?.site?.adminHostConfigured && <Link to="/admin" className="hx-press hx-pill quiet small"><ShieldCheck size={16} weight="fill" aria-hidden /> Admin</Link>}
+            <FeedbackButton className="hx-press hx-pill quiet small" />
             <Link to="/jobs" className="hx-press hx-pill">Open my jobs <ArrowRight size={16} weight="bold" aria-hidden /></Link>
           </div>
         </header>
@@ -107,6 +109,7 @@ export default function Home() {
                   ) : <p className="hx-hint">You have no AI credits.</p>}
                   <div className="hx-row" style={{ justifyContent: "flex-start" }}>
                     <Link to="/plans" className="hx-press hx-pill quiet small">{sub ? "Manage plan or top up" : "Choose a plan"}</Link>
+                    {!sub && <Link to="/plans#coupon" className="hx-press hx-pill quiet small">Have a coupon?</Link>}
                     <Link to="/ai" className="hx-press hx-pill quiet small">AI Resume</Link>
                   </div>
                 </section>

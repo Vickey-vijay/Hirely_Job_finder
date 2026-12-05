@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api, errorText, fmtDate, loadRazorpay, rupees, type PlanId, type Subscription } from "../api";
 import { useAccount } from "../account";
 import { useAuth } from "../auth";
 import { AppFrame, ConfirmDialog, CreditsSummary, ErrorLine, Loading, useApp } from "../components/app";
 import { BundleNote, PackCard, PlanCards } from "../components/public";
-import { LicenceBox, ManualPayPanel } from "../components/launch";
+import { CouponBox, ManualPayPanel } from "../components/launch";
 
 const RANK: Record<PlanId, number> = { basic: 0, plus: 1 };
 const TEST = "Test payment, no money";
@@ -20,6 +20,12 @@ export default function Plans() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [askCancel, setAskCancel] = useState(false);
+  const location = useLocation();
+
+  // "Have a coupon?" is linked from Home as /plans#coupon. The plans load after the page, so scroll once they are here.
+  useEffect(() => {
+    if (location.hash === "#coupon" && account) document.getElementById("coupon")?.scrollIntoView({ block: "start" });
+  }, [account, location.hash]);
 
   const load = async () => {
     try { setBilling(await api.billing()); } catch (e) { setError(errorText(e)); }
@@ -128,8 +134,8 @@ export default function Plans() {
   // One refund policy on this page: the manual rule when WhatsApp and UPI pay is on, otherwise the card wording.
   const refundText = config.manualPay?.enabled ? config.manualPay.refundPolicy : config.refund.text;
   const manualPlan = sub?.provider === "manual";
-  const licencePlan = sub?.provider === "launch";
-  const endsLine = manualPlan ? `Manual plan, does not renew, ends on ${fmtDate(sub?.periodEnd)}` : licencePlan ? `Launch licence, free, ends ${fmtDate(sub?.periodEnd)}` : null;
+  const couponPlan = sub?.provider === "launch";
+  const endsLine = manualPlan ? `Manual plan, does not renew, ends on ${fmtDate(sub?.periodEnd)}` : couponPlan ? `Free coupon access, ends ${fmtDate(sub?.periodEnd)}` : null;
 
   const packFull = !!credits && credits.packBalance + config.creditPack.credits > config.creditPack.maxBalance;
 
@@ -200,7 +206,7 @@ export default function Plans() {
         </section>
 
         <ManualPayPanel config={config} live={live} />
-        <LicenceBox />
+        <CouponBox />
 
         <section className="hx-stack" aria-labelledby="refund-title">
           <h2 id="refund-title" className="hx-h2">Refunds</h2>

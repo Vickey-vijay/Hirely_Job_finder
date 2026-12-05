@@ -26,6 +26,8 @@ export type PublicConfig = {
   countries: Country[];
   internshipRoles: string[];
   stats: { jobs: number; companies: number; sources: number };
+  /** Which site answered: the admin site (ADMIN_HOST) shows only admin screens; the main site shows none. */
+  site: { adminHostConfigured: boolean; onAdminHost: boolean };
   /** Pay by WhatsApp and UPI. Hidden (enabled false) once card checkout is live or when not configured. */
   manualPay?: { enabled: boolean; whatsappNumber: string; upiId: string; refundPolicy: string; payeeName: string };
 };
@@ -38,7 +40,9 @@ export type Profile = {
   roles: string[]; skills: string[]; locations: string[]; remoteOk: boolean; remotePref: "remote" | "hybrid" | "onsite" | "any";
   lookingFor: "jobs" | "internships" | "both"; experienceYears: number | null; fieldYears: number | null;
   homeCountry: string | null; workCountries: string[]; needsSponsorship: boolean; timezone: string;
-  maxAlertsPerDay: number; emailInstant: boolean; emailDigest: boolean; promosOptIn: boolean;
+  /** Telegram alerts per day. null = no limit (the default). */
+  maxAlertsPerDay: number | null; emailDigest: boolean; promosOptIn: boolean;
+  mobileNumber: string | null; mobileConsentAt: string | null;
   resumeFilename: string | null; resumeUploadedAt: string | null; hasResume: boolean;
   alertsPaused: boolean; gotJobAt: string | null; onboardedAt: string | null;
 };
@@ -105,6 +109,11 @@ export type Receipt = {
   amountPaise: number; method: string; reference: string | null; paidTo: string; seller: Business; refundPolicy: string;
   refunded: boolean; refundedOn: string | null; plan: string | null; periodEnd: string | null; title: string;
 };
+export type FeedbackCategory = "confusing" | "broken" | "slow" | "idea" | "other";
+export const FEEDBACK_CATEGORIES: { value: FeedbackCategory; label: string }[] = [
+  { value: "confusing", label: "Confusing" }, { value: "broken", label: "Broken" }, { value: "slow", label: "Slow" },
+  { value: "idea", label: "An idea" }, { value: "other", label: "Other" },
+];
 export type LicenceCode = { code: string; label: string };
 export type LicenceBatch = { batchId: string; codes: LicenceCode[]; csv: string; warning: string };
 export type LicenceRedeem = { ok: true; plan: PlanId | null; planName: string | null; endsAt: string | null; credits: number; text: string };
@@ -114,12 +123,16 @@ export type Health = { ok: boolean; db: "ok" | "down" | "none"; lastCollectionAt
 
 const MESSAGES: Record<string, string> = {
   code_not_valid: "That code is not valid. Check it, or ask for a new one.",
-  one_licence_per_account: "This account already has a launch licence. One licence per account.",
+  one_licence_per_account: "This account already has a coupon. One coupon per account.",
   too_many_redeem_attempts: "Too many tries. Please wait an hour and try again.",
   india_only: "Pay-by-WhatsApp is for people in India. Card payment will be available for you when it opens.",
   not_available: "This is not available right now.",
   too_many_feedback: "You have sent a few reviews already. Thank you. Please try again later.",
   rating_1_to_5: "Please pick a rating from 1 to 5.",
+  rating_or_comment: "Pick a rating or write a few words so we know what happened.",
+  invalid_mobile: "That mobile number is not in the right form. Start with + and the country code, for example +91 98765 43210.",
+  mobile_required: "Add your mobile number to finish. We use it to contact you about your account.",
+  mobile_consent_required: "Tick the box to confirm we can use this number to contact you.",
   network: "Can't reach the server. Check your connection and try again.",
   rate: "Too many tries. Please wait a minute.",
   roles_required: "Add at least one job role you want.",
@@ -218,13 +231,15 @@ export const api = {
     return call<{ guess: ResumeGuess; chars: number }>("POST", "/api/profile/resume", f);
   },
   deleteResume: () => call<void>("DELETE", "/api/profile/resume"),
-  alerts: (b: { paused?: boolean; emailInstant?: boolean; emailDigest?: boolean; telegramAlerts?: boolean; maxAlertsPerDay?: number; promosOptIn?: boolean }) =>
+  alerts: (b: { paused?: boolean; emailDigest?: boolean; telegramAlerts?: boolean; maxAlertsPerDay?: number | null; promosOptIn?: boolean }) =>
     call<{ profile: Profile }>("PATCH", "/api/account/alerts", b),
   gotJob: () => call<{ subscription: Subscription | null }>("POST", "/api/account/got-job", {}),
   lookingAgain: () => call<void>("POST", "/api/account/looking-again", {}),
   telegramLink: () => call<{ token: string; url: string; expiresAt: string }>("POST", "/api/account/telegram/link", {}),
   telegramDisconnect: () => call<{ profile: Profile }>("POST", "/api/account/telegram/disconnect", {}),
   deleteAccount: () => call<void>("DELETE", "/api/account"),
+  /** Mobile number from the onboarding summary. consent: true when the number is new or changed. */
+  saveMobile: (b: { mobileNumber: string; mobileConsent?: boolean }) => call<{ profile: Profile }>("PUT", "/api/account/mobile", b),
   logout: () => call<void>("POST", "/api/auth/logout", {}),
   exportUrl: "/api/account/export",
 
@@ -272,7 +287,7 @@ export const api = {
     receipts: () => call<{ receipts: { id: string; receiptNumber: number; createdAt: string; product: string; method: string; amountPaise: number }[] }>("GET", "/api/receipts"),
     receipt: (id: string) => call<{ receipt: Receipt }>("GET", `/api/receipts/${encodeURIComponent(id)}`),
     redeemLicence: (code: string) => call<LicenceRedeem>("POST", "/api/licences/redeem", { code }),
-    sendFeedback: (b: { rating: number; comment?: string; page?: string; consentQuote?: boolean }) => call<{ ok: true }>("POST", "/api/feedback", b),
+    sendFeedback: (b: { category: FeedbackCategory; rating?: number; comment?: string; page?: string; consentQuote?: boolean }) => call<{ ok: true }>("POST", "/api/feedback", b),
     analyticsSettings: () => call<{ enabled: boolean; respectsDoNotTrack: boolean; respectsGpc: boolean }>("GET", "/api/analytics/settings"),
     setAnalytics: (enabled: boolean) => call<{ enabled: boolean }>("PATCH", "/api/analytics/settings", { enabled }),
     /** Browser events only: page_view (signed in), apply_link_click, whatsapp_pay_click. Others are refused quietly. */
@@ -296,10 +311,11 @@ export const api = {
     ledger: (limit = 100) => call<{ rows: Record<string, unknown>[] }>("GET", `/api/admin/payments/ledger${qs({ limit: String(limit) })}`),
     paymentSummary: () => call<{ months: { month: string; payments: number; netPaise: string; refunds: number }[]; note: string }>("GET", "/api/admin/payments/summary"),
     ledgerCsvUrl: "/api/admin/payments/ledger.csv",
-    createLicences: (b: { plan: PlanId; days: number; credits: number; redeemBy: string; labels: string[] }) => call<LicenceBatch>("POST", "/api/admin/licences", b),
+    /** Coupons. Left-out fields take the server defaults: Plus, 30 days, no AI credits, redeem for 14 days. */
+    createLicences: (b: { plan?: PlanId; days?: number; credits?: number; redeemBy?: string; labels: string[] }) => call<LicenceBatch>("POST", "/api/admin/licences", b),
     licences: () => call<{ batches: Record<string, unknown>[]; codes: Record<string, unknown>[] }>("GET", "/api/admin/licences"),
     disableLicence: (id: string) => call<{ ok: true }>("POST", `/api/admin/licences/${encodeURIComponent(id)}/disable`, {}),
-    feedback: (limit = 100) => call<{ rows: { id: string; rating: number; comment: string; page: string; consentQuote: boolean; createdAt: string; email: string | null; freeAccess: boolean }[] }>(
+    feedback: (limit = 100) => call<{ rows: { id: string; rating: number | null; category: FeedbackCategory; comment: string; page: string; consentQuote: boolean; createdAt: string; email: string | null; freeAccess: boolean }[] }>(
       "GET", `/api/admin/feedback${qs({ limit: String(limit) })}`),
     feedbackCsvUrl: "/api/admin/feedback.csv",
     audit: (limit = 200) => call<{ rows: { id: number; adminEmail: string; action: string; target: string; before: unknown; after: unknown; createdAt: string }[] }>("GET", `/api/admin/audit${qs({ limit: String(limit) })}`),
@@ -317,6 +333,11 @@ export const api = {
     ai: () => call<{ month: string; spentRs: number; ceilingRs: number; paused: boolean; activeCreditUsers: number; events: any[] }>("GET", "/api/admin/ai"),
   },
 };
+
+/** The consent line shown wherever a mobile number is collected. Same wording as the server's MOBILE_CONSENT_TEXT. */
+export const MOBILE_CONSENT_TEXT = "We use your mobile number to contact you about your account and, when they are ready, WhatsApp alerts. We never share it.";
+/** Digits, +, spaces and the usual separators, as typed. Matches what the server accepts once separators are removed. */
+export const mobileKey = (v: string) => v.replace(/[\s\-.()]/g, "");
 
 export const rupees = (paise: number) => `Rs ${Math.round(paise / 100).toLocaleString("en-IN")}`;
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");

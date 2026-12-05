@@ -1,0 +1,1 @@
+C:\Users\Vicke\AppData\Local\Programs\Python\Python312\python.exe: can't open file 'C:\\Users\\Vicke\\OneDrive\\Desktop\\Python\\Personal_Projects\\Hirely\\founder_shots.py': [Errno 2] No such file or directory

@@ -18,6 +18,26 @@ import { csvCell, toCsv } from "./csv.js";
 export const MAX_CODES_PER_BATCH = 50;
 export const REDEEM_PER_HOUR = 5;
 
+/**
+ * Coupon defaults (Dec 2026): a coupon gives Plus for 30 days, with no AI credits, and can be redeemed for 14 days
+ * from the day it is made. The admin form shows these, and the server fills them in when a field is left out.
+ */
+export const COUPON_DEFAULTS = { plan: "plus" as PlanId, days: 30, credits: 0, redeemDays: 14 } as const;
+
+/** Turns the admin request body into the batch input, filling in the coupon defaults for anything left out. */
+export function couponBatchInput(b: Record<string, unknown>, adminEmail: string, now = new Date()) {
+  const blank = (v: unknown) => v === undefined || v === null || v === "";
+  const redeemBy = blank(b.redeemBy) ? new Date(now.getTime() + COUPON_DEFAULTS.redeemDays * 86_400_000) : new Date(String(b.redeemBy));
+  return {
+    adminEmail,
+    plan: (blank(b.plan) ? COUPON_DEFAULTS.plan : b.plan) as PlanId,
+    days: blank(b.days) ? COUPON_DEFAULTS.days : Number(b.days),
+    credits: blank(b.credits) ? COUPON_DEFAULTS.credits : Number(b.credits),
+    redeemBy,
+    labels: Array.isArray(b.labels) ? b.labels.filter((x): x is string => typeof x === "string") : [],
+  };
+}
+
 export async function createBatch(db: Db, o: { adminEmail: string; plan: PlanId; days: number; credits: number; redeemBy: Date; labels: string[] }) {
   if (!Object.hasOwn(PLANS, o.plan)) throw new MoneyError("invalid_plan", 400);
   if (!Number.isInteger(o.days) || o.days < 1 || o.days > 365) throw new MoneyError("days_out_of_range", 400);
@@ -73,10 +93,10 @@ export async function redeemCode(db: Db, userId: string, raw: string) {
       throw e;
     }
     const granted = await grantAccess(tx, {
-      userId, product: c.plan, method: "free", amountPaise: 0, reference: c.id, note: "Launch licence",
+      userId, product: c.plan, method: "free", amountPaise: 0, reference: c.id, note: "Coupon",
       days: c.days, credits: c.credits, source: "licence", adminEmail: "system:licence", licenceCodeId: c.id,
     });
-    return { plan: granted.plan, planName: granted.plan ? PLANS[granted.plan].name : null, endsAt: granted.periodEnd, credits: c.credits, text: `Launch licence, free, ends ${granted.periodEnd ?? ""}` };
+    return { plan: granted.plan, planName: granted.plan ? PLANS[granted.plan].name : null, endsAt: granted.periodEnd, credits: c.credits, text: `Free coupon access, ends ${granted.periodEnd ?? ""}` };
   });
 }
 

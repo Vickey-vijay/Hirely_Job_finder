@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, errorText, type IntakeView, type Option, type Preview, type Question, type ResumeGuess } from "../api";
+import { api, errorText, MOBILE_CONSENT_TEXT, mobileKey, type IntakeView, type Option, type Preview, type Question, type ResumeGuess } from "../api";
 import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
 import Pet from "../design/Pet";
@@ -176,8 +176,9 @@ export default function Onboarding() {
               {!summary.length && <div><span>Loading</span><span /></div>}
             </div>
             <ErrorLine msg={error} />
+            <MobileStep saved={account?.profile.mobileNumber ?? null} onSaved={refresh} />
             <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <button type="button" className="hx-press hx-pill" onClick={() => setStage("preview")} disabled={!view?.complete}>Looks right</button>
+              <button type="button" className="hx-press hx-pill" onClick={() => setStage("preview")} disabled={!view?.complete || !account?.profile.mobileNumber}>Looks right</button>
               <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/jobs")}>Skip to my jobs</button>
             </div>
           </section>
@@ -218,6 +219,47 @@ export default function Onboarding() {
         )}
       </main>
     </AppFrame>
+  );
+}
+
+/** The mobile number is needed to finish set-up. It is saved here, once, and can be changed later in Profile. */
+function MobileStep({ saved, onSaved }: { saved: string | null; onSaved: () => Promise<void> }) {
+  const [value, setValue] = useState(saved ?? "");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const unchanged = !!saved && mobileKey(value) === saved;
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await api.saveMobile({ mobileNumber: value.trim(), mobileConsent: consent }); await onSaved(); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <section className="hx-card plain hx-stack" aria-labelledby="mob-title" style={{ gap: 12 }}>
+      <h2 id="mob-title" className="hx-h2">Your mobile number</h2>
+      {unchanged ? (
+        <p className="hx-notice ok">Saved: {saved}. You can change it in Profile.</p>
+      ) : (
+        <>
+          <p className="hx-sub">We need it to finish set-up.</p>
+          <label className="hx-field">
+            <span>Mobile number</span>
+            <input className="hx-input" type="tel" inputMode="tel" autoComplete="tel" value={value} placeholder="+91 98765 43210" onChange={(e) => setValue(e.target.value)} />
+            <span className="hx-hint">Start with + and the country code.</span>
+          </label>
+          <label className="hx-check">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>{MOBILE_CONSENT_TEXT}</span>
+          </label>
+          <ErrorLine msg={error} />
+          <div>
+            <button type="button" className={`hx-press hx-pill small ${busy ? "is-busy" : ""}`} onClick={save} disabled={busy || !consent || !value.trim()}>
+              {busy ? <span className="hx-spin" aria-hidden /> : null} Save number
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

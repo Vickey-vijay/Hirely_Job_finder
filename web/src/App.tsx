@@ -1,7 +1,7 @@
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth";
 import { useAccount } from "./account";
-import { Loading } from "./components/app";
+import { AdminFrame, Loading } from "./components/app";
 import Landing, { Pricing } from "./pages/Landing";
 import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
@@ -17,19 +17,45 @@ import Admin from "./pages/Admin";
 import About from "./pages/About";
 import { Contact, Privacy, Refunds, Terms } from "./pages/Legal";
 
-/** Signed-in pages. Anyone who has not finished onboarding is sent to it first (except settings and plans). */
+/**
+ * Signed-in pages. Anyone who has not finished onboarding is sent to it first (except settings and plans).
+ * On the admin site a signed-in person who is not an admin sees a short notice, not a redirect (that would loop).
+ */
 function Private({ children, onboarded = true, admin = false }: { children: JSX.Element; onboarded?: boolean; admin?: boolean }) {
-  const { user, loading } = useAuth();
-  const { account, loading: accLoading } = useAccount();
+  const { user, loading, signOut } = useAuth();
+  const { account, loading: accLoading, config } = useAccount();
   const location = useLocation();
+  const nav = useNavigate();
   if (loading || (user && accLoading)) return <Loading label="Opening Get Me Deployed" />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (admin && !user.isAdmin) return <Navigate to="/dashboard" replace />;
+  if (admin && !user.isAdmin) {
+    if (config?.site?.onAdminHost) {
+      return <AdminFrame><main className="hx-main"><p className="hx-notice warn">This account is not an admin. Sign in with the owner's email to use this site.</p>
+        <div><button type="button" className="hx-press hx-pill quiet small" onClick={async () => { await signOut(); nav("/login", { replace: true }); }}>Sign out</button></div></main></AdminFrame>;
+    }
+    return <Navigate to="/dashboard" replace />;
+  }
   if (onboarded && account && !account.profile.onboardedAt) return <Navigate to="/welcome" replace />;
   return children;
 }
 
 export default function App() {
+  const { config, configReady } = useAccount();
+  if (!configReady) return <Loading label="Opening Get Me Deployed" />;
+
+  // The admin site (ADMIN_HOST): only sign-in and the admin screens. Anything else goes to the admin screens.
+  if (config?.site?.onAdminHost) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/admin" element={<Private admin onboarded={false}><Admin /></Private>} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Routes>
+    );
+  }
+
+  // The main site. When ADMIN_HOST is set, the admin screens are not here at all: /admin goes to the home page.
+  const adminOnOtherHost = !!config?.site?.adminHostConfigured;
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
@@ -50,7 +76,7 @@ export default function App() {
       <Route path="/receipts" element={<Private onboarded={false}><ReceiptList /></Private>} />
       <Route path="/receipts/:id" element={<Private onboarded={false}><ReceiptView /></Private>} />
       <Route path="/settings" element={<Private onboarded={false}><Settings /></Private>} />
-      <Route path="/admin" element={<Private admin><Admin /></Private>} />
+      <Route path="/admin" element={adminOnOtherHost ? <Navigate to="/" replace /> : <Private admin><Admin /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
