@@ -127,3 +127,55 @@ See `docs/NEW_SERVER.md` (domain, DNS, HTTPS, Google sign-in origin, and `deploy
 2. Find your numeric chat id: message `@userinfobot` (or another id bot) in Telegram; it replies with your id.
 3. **PC:** `bash deploy/set-secret.sh ADMIN_TELEGRAM_CHAT_ID` and enter the number. Do not use the bot token in a browser URL; the bot token is already in `.env` through `set-telegram.sh`.
 4. **VM:** `sudo systemctl restart hirely-api`. The next DOWN or RECOVERED event reaches you.
+
+## 14. Hardening, outside watchdog and off-site pull (new server)
+
+Scripts in `deploy/`. Nothing here was run against a live server yet: run the steps in order and read each result.
+
+**Run order**
+
+1. New server, as root, after `sudo bash setup-server.sh <domain>` and certbot:
+   ```
+   sudo bash harden-server.sh --check      # report only, changes nothing
+   sudo bash harden-server.sh              # apply (safe to repeat)
+   sudo IGNORE_IPS="<your home IP>" bash harden-server.sh   # same, but never ban your own IP
+   ```
+   Verify: `sudo ufw status verbose`, `sudo fail2ban-client status sshd`, `sudo nginx -t`,
+   `curl -s https://<domain>/api/health`, `systemctl status hirely-api`, `cat /etc/cron.d/hirely-server-check`.
+   The output also lists password login status. Password login is left ON on purpose (the server owner may need it).
+2. Old server, from your PC (Git Bash):
+   ```
+   TARGET=ubuntu@<old-server-ip> bash deploy/set-alerts.sh        # secrets typed hidden; sends a test message
+   TARGET=ubuntu@<old-server-ip> bash deploy/install-watchdog.sh  # cron every 2 minutes, one line only
+   ```
+   Remove later with `TARGET=... bash deploy/install-watchdog.sh --remove`.
+3. Off-site copies, from your PC:
+   ```
+   SERVER=root@<new-server-ip> bash deploy/pull-backup.sh          # first run: accept the host key by hand
+   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register-pull-backup-task.ps1 -Server root@<new-server-ip>
+   ```
+   Test the task: `Start-ScheduledTask -TaskName "Hirely pull-backup"`, then read `Hirely-backups\pull.log`.
+4. Owner's password login (when the owner has a working key): on the new server set
+   `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/10-hirely.conf`, run `sudo sshd -t`, then
+   `sudo systemctl reload ssh`. Keep one session open while testing.
+
+**What the alerts mean**
+
+- Watchdog (old server): `https://getmedeployed.in/api/health` must answer 200 with `ok: true`, and the TLS
+  certificate must have more than 14 days left. Two failures in a row send one alert, then one reminder per hour, then one recovery message.
+  Log: `~/gmd-watchdog.log` on the old server. Settings: `~/.gmd-watchdog.env` (mode 600).
+- Server check (new server, every 5 minutes): disk, memory, hirely-api/nginx/postgresql, backup age. Same rules.
+  Log: `/var/log/hirely/server-check.log`. It uses the Telegram and SMTP values already in the API `.env`.
+
+**Risks and things to know**
+
+- The firewall allows only 22, 80 and 443. Docker publishes ports around ufw, so check the "Listening on public
+  addresses" list in the harden output after any Docker use. The script refuses to enable ufw if sshd is not on port 22.
+- fail2ban can ban an IP after repeated failed logins or rate-limit hits. Undo: `sudo fail2ban-client set sshd unbanip <ip>`.
+- nginx limits: auth endpoints 30 requests per minute per IP; other API calls 10 per second per IP. Shared mobile networks can hit these. Tune in `/etc/nginx/conf.d/hirely-limits.conf`, then `sudo nginx -t && sudo systemctl reload nginx`.
+- The systemd sandbox is applied to hirely-api only when it is running, and reverted automatically if `/api/health` does not answer after the restart. Still read `journalctl -u hirely-api -n 50` after the first run.
+- Two monitors watch disk and backups: `health-check.sh` (as the hirely user) and `server-check.sh` (as root). Owners may get two messages for one problem. Keep one of them if that is annoying.
+- The outside watchdog only runs on the old server. If the old server itself goes down, nothing alerts you.
+- Telegram token and SMTP password are stored in plain text on the old server (`~/.gmd-watchdog.env`, mode 600). Anyone with root on that server can read them.
+- `pull-backup.sh` and the scheduled task use `BatchMode`: the SSH key must have no passphrase, or be loaded in ssh-agent. The task runs only while you are logged in.
+- Not yet tested: real Telegram and e-mail delivery, `ufw enable` on Ubuntu 26.04, the nginx patch of an existing site, and the systemd sandbox. The watchdog state logic was tested locally with a fake down URL and a local healthy URL.

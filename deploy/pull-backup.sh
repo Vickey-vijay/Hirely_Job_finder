@@ -4,8 +4,8 @@
 #   bash deploy/pull-backup.sh
 #
 # Variables:
-#   SERVER         user@host of the server (required, or HIRELY_SERVER; there is no default)
-#   SSH_KEY        your private key file (default ~/.ssh/ssh-key.key, or HIRELY_KEY)
+#   SERVER         user@host of the server, for example root@203.0.113.10 (required, or HIRELY_SERVER; no default)
+#   SSH_KEY        your private key file (default ~/.ssh/ramesh_server2, or HIRELY_KEY)
 #   DEST           where the copies go (default ~/Hirely-backups). Keep it OUTSIDE OneDrive if you can.
 #   AGE_IDENTITY   path to your PRIVATE age key file. Optional. If set, each file is decrypted in memory only
 #                  to prove it opens (nothing plaintext is written to disk).
@@ -16,13 +16,16 @@ set -euo pipefail
 
 SERVER="${SERVER:-${HIRELY_SERVER:-}}"
 [ -n "$SERVER" ] || { echo "Set SERVER (or HIRELY_SERVER) to user@host of the server to pull backups from. There is no default." >&2; exit 1; }
-KEY="${SSH_KEY:-${HIRELY_KEY:-$HOME/.ssh/ssh-key.key}}"
+KEY="${SSH_KEY:-${HIRELY_KEY:-$HOME/.ssh/ramesh_server2}}"
+[ -f "$KEY" ] || { echo "SSH key not found: $KEY (set SSH_KEY to your private key file)." >&2; exit 1; }
+# Logging in as root needs no sudo; any other user needs sudo to read the backups folder.
+case "$SERVER" in root@*) REMOTE_PREFIX="" ;; *) REMOTE_PREFIX="sudo " ;; esac
 DEST="${DEST:-$HOME/Hirely-backups}"
 REMOTE_DIR=/var/backups/hirely/offsite
 
 mkdir -p "$DEST"
 echo "== Copying from $SERVER to $DEST"
-ssh -o BatchMode=yes -i "$KEY" "$SERVER" "sudo tar cf - -C $REMOTE_DIR . 2>/dev/null" | tar xf - -C "$DEST"
+ssh -o BatchMode=yes -i "$KEY" "$SERVER" "${REMOTE_PREFIX}tar cf - -C $REMOTE_DIR ." | tar xf - -C "$DEST"
 
 count=$(find "$DEST" -maxdepth 1 -name '*.age' | wc -l)
 if [ "$count" -eq 0 ]; then
