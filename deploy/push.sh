@@ -51,6 +51,8 @@ sudo cp -r api/dist api/migrations api/seed api/package.json api/package-lock.js
 sudo cp -r web/dist /srv/hirely/web/dist
 sudo cp deploy/backup.sh deploy/health-check.sh deploy/restore-test.sh deploy/rollback.sh /srv/hirely/ 2>/dev/null || true
 sudo chown -R hirely:hirely /srv/hirely
+sudo chmod 755 /srv/hirely /srv/hirely/api /srv/hirely/web
+sudo chmod -R a+rX /srv/hirely/web/dist
 cd /srv/hirely/api && sudo -u hirely env HOME=/srv/hirely npm ci --omit=dev --no-audit --no-fund --loglevel=error
 
 sudo systemctl restart hirely-api

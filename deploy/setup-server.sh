@@ -54,8 +54,11 @@ effective_cache_size = 128MB
 wal_buffers = 1MB
 max_wal_size = 256MB
 CONF
+  chmod 644 "$PGCONF" # the postgres user must be able to read it (umask 077 above)
   systemctl restart postgresql
 fi
+chmod 644 "$PGCONF"
+pg_lsclusters -h | grep -q online || systemctl restart postgresql
 
 echo "== Swap (only if the VM has none; helps a 1 GB machine survive short spikes)"
 if [ -z "$(swapon --noheadings --show 2>/dev/null)" ] && [ ! -f /swapfile ]; then
@@ -78,6 +81,8 @@ echo "== App user and folders"
 id hirely >/dev/null 2>&1 || useradd --system --home /srv/hirely --shell /usr/sbin/nologin hirely
 mkdir -p /srv/hirely/api /srv/hirely/web/dist /srv/hirely/previous /var/backups/hirely /var/log/hirely
 chown -R hirely:hirely /srv/hirely /var/log/hirely
+# nginx (another user) serves the website from here; the .env stays 600.
+chmod 755 /srv/hirely /srv/hirely/api /srv/hirely/web /srv/hirely/web/dist
 # Backups hold every customer's data: only the hirely user (who runs the nightly backup) may read them.
 chown hirely:hirely /var/backups/hirely
 chmod 700 /var/backups/hirely
