@@ -62,7 +62,11 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
   // API answers are personal (account, matches, receipts): never cached by a browser or proxy.
-  app.use("/api", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
+  app.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+    next();
+  });
 
   // The admin site (ADMIN_HOST). Admin API routes answer only for that Host name; anywhere else they are a plain 404,
   // so the main site does not reveal them. Admin also still needs an ADMIN_EMAILS session (requireAdmin).
@@ -75,18 +79,18 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   }
 
   // Strict origin check for state-changing requests. Rules, in order:
-  //   1. An Origin header must be one of our own web apps (ALLOWED_ORIGINS).
-  //   2. Fetch Metadata that says cross-site is refused, whatever the Origin says.
+  //   1. Fetch Metadata that says cross-site is refused, whatever the Origin says.
+  //   2. An Origin header must be one of our own web apps (ALLOWED_ORIGINS).
   //   3. A request that carries the session cookie must name its Origin. Browsers send Origin on every cross-site
   //      and every POST, so only a non-browser client without a session can omit it.
   const originGuard = (req: Request, res: Response, next: NextFunction) => {
+    if (req.get("sec-fetch-site") === "cross-site") { res.status(403).json({ error: "origin_not_allowed" }); return; }
     const origin = req.get("origin");
     if (origin) {
       if (!cfg.allowedOrigins.includes(origin)) { res.status(403).json({ error: "origin_not_allowed" }); return; }
       next();
       return;
     }
-    if (req.get("sec-fetch-site") === "cross-site") { res.status(403).json({ error: "origin_not_allowed" }); return; }
     if (UNSAFE_METHODS.has(req.method) && req.cookies?.[COOKIE]) { res.status(403).json({ error: "origin_required" }); return; }
     next();
   };

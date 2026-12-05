@@ -55,7 +55,7 @@ export function mountRelaunch(app: Express, deps: ProductDeps, g: Guards, c: Rel
     const b = (req.body ?? {}) as { key?: unknown; value?: unknown };
     const r = await saveAnswer(db, U(req).id, b.key, b.value);
     if (!r.ok) { res.status(400).json({ error: r.error }); return; }
-    if (r.complete) void pipeline.backfillUser(U(req).id).catch((e) => console.error("backfill failed:", e));
+    if (r.complete) void pipeline.backfillUser(U(req).id).catch((e) => console.error("backfill failed:", (e as Error).message));
     res.json(r);
   });
 

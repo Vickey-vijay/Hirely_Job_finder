@@ -188,7 +188,7 @@ export function createPipeline(cfg: Config, db: Db, billing: Billing, notifier: 
         await db.query("delete from ai_ledger where created_at < now() - interval '120 days' and status <> 'reserved'");
       }
     } catch (e) {
-      console.error("pipeline tick failed:", e);
+      console.error("pipeline tick failed:", (e as Error).message);
     } finally {
       running = false;
     }

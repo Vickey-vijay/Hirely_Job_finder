@@ -168,7 +168,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     if (roles.length > 0 && locations.length > 0 && !optedOutByBrowser({ dnt: req.get("dnt"), gpc: req.get("sec-gpc") })) void recordOnce(db, u.id, "onboarding_complete").catch(() => {});
     // A changed profile makes old unsent matches stale: drop them and score again. Saved jobs are kept.
     await db.query("delete from matches where user_id = $1 and notified_at is null and status = 'new' and not saved", [u.id]);
-    void pipeline.backfillUser(u.id).catch((e) => console.error("backfill failed:", e));
+    void pipeline.backfillUser(u.id).catch((e) => console.error("backfill failed:", (e as Error).message));
     res.json({ profile: await profileOf(u.id) });
   });
 
@@ -235,7 +235,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     await db.query("update profiles set got_job_at = now(), alerts_paused = true where user_id = $1", [u.id]);
     let sub: SubRow | null | undefined;
     try { sub = await billing.cancel(u.id, "got_job"); }
-    catch (e) { console.error("cancel on got-job failed:", e); res.status(502).json({ error: "cancel_failed" }); return; }
+    catch (e) { console.error("cancel on got-job failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); return; }
     res.json({ subscription: subView(sub ?? undefined) ?? null });
   });
   app.post("/api/account/looking-again", ...write, async (req, res) => {
@@ -304,7 +304,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
   app.delete("/api/account", ...write, async (req, res) => {
     const u = U(req);
-    try { await billing.cancel(u.id, "account_deleted"); } catch (e) { console.error("cancel on delete failed:", e); res.status(502).json({ error: "cancel_failed" }); return; }
+    try { await billing.cancel(u.id, "account_deleted"); } catch (e) { console.error("cancel on delete failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); return; }
     // Payment ledger rows are kept for 8 years (books of account) but lose the person's id and email.
     // One transaction: if the final delete fails, nothing is anonymised and the account is intact.
     await db.transaction(async (tx) => {
@@ -441,7 +441,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     try {
       const sub = await billing.confirmCheckout(U(req).id, (req.body ?? {}) as Record<string, string>);
       if (!sub) { res.status(404).json({ error: "not_found" }); return; }
-      void pipeline.backfillUser(U(req).id).catch((e) => console.error("backfill failed:", e));
+      void pipeline.backfillUser(U(req).id).catch((e) => console.error("backfill failed:", (e as Error).message));
       void notifier.welcome(U(req).id).catch(() => {});
       res.json({ subscription: subView(sub) });
     } catch (e) {
@@ -455,7 +455,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     try {
       const sub = await billing.cancel(U(req).id, String((req.body as { reason?: unknown })?.reason ?? "user"));
       res.json({ subscription: subView(sub ?? undefined) ?? null });
-    } catch (e) { console.error("cancel failed:", e); res.status(502).json({ error: "cancel_failed" }); }
+    } catch (e) { console.error("cancel failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); }
   });
 
   // ---------- Webhooks (raw body: signatures are computed over the exact bytes) ----------
