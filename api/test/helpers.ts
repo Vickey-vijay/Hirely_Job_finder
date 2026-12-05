@@ -6,7 +6,7 @@ import { TERMS_VERSION } from "../src/legal.js";
  */
 export function withTerms(path: string, body: unknown): unknown {
   if (/\/api\/auth\/(google|email\/verify)$/.test(path) && body && typeof body === "object") {
-    return { acceptedTerms: true, termsVersion: TERMS_VERSION, ...(body as object) };
+    return { acceptedTerms: true, termsVersion: TERMS_VERSION, confirmedAge18: true, ...(body as object) };
   }
   return body;
 }

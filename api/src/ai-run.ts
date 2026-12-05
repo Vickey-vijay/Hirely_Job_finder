@@ -21,7 +21,30 @@ const AI_ACTIONS_PER_DAY = 100;
 export type AiError = "rate_limited" | "ai_paused" | "insufficient_credits" | "ai_failed";
 export type AiOutcome<T> = { ok: true; value: T; charged: boolean } | { ok: false; error: AiError };
 
+/**
+ * At most this many AI calls per person run at the same moment. The hourly and daily limits are read before each
+ * ledger row is written, so a burst of parallel requests could pass them together. This closes that gap in-process.
+ */
+export const MAX_CONCURRENT_AI_PER_USER = 3;
+const inFlight = new Map<string, number>();
+
 export async function runAi<T>(
+  db: Db, cfg: Config, userId: string, feature: string, credits: number,
+  caps: { input: number; output: number },
+  run: () => Promise<{ value: T; tokensIn: number; tokensOut: number; charge?: boolean }>,
+): Promise<AiOutcome<T>> {
+  const busy = inFlight.get(userId) ?? 0;
+  if (busy >= MAX_CONCURRENT_AI_PER_USER) return { ok: false, error: "rate_limited" };
+  inFlight.set(userId, busy + 1);
+  try {
+    return await runAiOnce(db, cfg, userId, feature, credits, caps, run);
+  } finally {
+    const left = (inFlight.get(userId) ?? 1) - 1;
+    if (left <= 0) inFlight.delete(userId); else inFlight.set(userId, left);
+  }
+}
+
+async function runAiOnce<T>(
   db: Db, cfg: Config, userId: string, feature: string, credits: number,
   caps: { input: number; output: number },
   run: () => Promise<{ value: T; tokensIn: number; tokensOut: number; charge?: boolean }>,

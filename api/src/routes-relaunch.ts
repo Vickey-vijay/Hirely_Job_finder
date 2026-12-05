@@ -204,25 +204,35 @@ export function mountRelaunch(app: Express, deps: ProductDeps, g: Guards, c: Rel
   });
 
   // ---------- Tailored resume (AI, credits) ----------
+  // One tailor per person per match at a time. Without this, two parallel requests both read "no resume yet",
+  // both pay, and only one result is kept. The second request is refused before any credit is reserved.
+  const tailorInFlight = new Set<string>();
   app.post("/api/matches/:id/tailor", ...write, aiLimiter, async (req, res) => {
     if (!(await aiGate(req, res))) return;
     const id = U(req).id;
-    const existing = await one<{ content: string; unverified: string[] }>("select content, unverified from tailored_resumes where match_id = $1 and user_id = $2", [req.params.id, id]);
-    if (existing) { res.json({ content: existing.content, unverified: existing.unverified ?? [], charged: false, creditCost: CREDIT_COST.tailor }); return; }
-    const m = await one<{ title: string; company: string; description: string; resume_text: string }>(
-      "select j.title, j.company, j.description, p.resume_text from matches m join jobs j on j.id = m.job_id join profiles p on p.user_id = m.user_id where m.id = $1 and m.user_id = $2", [req.params.id, id]);
-    if (!m) { res.status(404).json({ error: "not_found" }); return; }
-    if (m.resume_text.length < 80) { res.status(400).json({ error: "resume_required" }); return; }
-    const out = await runAi(db, cfg, id, "tailor", CREDIT_COST.tailor, AI_CAPS.tailor, async () => {
-      const r = await tailor(llm!, { resume: fitTokens(m.resume_text, 5000), jobTitle: m.title, company: m.company, jobDescription: fitTokens(m.description, 1500) });
-      return { value: r.value, tokensIn: r.tokensIn, tokensOut: r.tokensOut };
-    });
-    if (!out.ok) { sendAiError(res, out.error); return; }
-    // Report any fact the output adds that the resume does not show. The list is stored with the resume.
-    const unverified = out.value.unverified.length ? out.value.unverified : unverifiedFacts(m.resume_text, out.value.content);
-    await db.query("insert into tailored_resumes (user_id, match_id, content, unverified) values ($1,$2,$3,$4::jsonb) on conflict (match_id) do nothing",
-      [id, req.params.id, out.value.content, JSON.stringify(unverified)]);
-    res.json({ content: out.value.content, unverified, charged: out.charged, creditCost: CREDIT_COST.tailor });
+    const key = `${id}:${String(req.params.id)}`;
+    if (tailorInFlight.has(key)) { res.status(409).json({ error: "tailor_in_progress" }); return; }
+    tailorInFlight.add(key);
+    try {
+      const existing = await one<{ content: string; unverified: string[] }>("select content, unverified from tailored_resumes where match_id = $1 and user_id = $2", [req.params.id, id]);
+      if (existing) { res.json({ content: existing.content, unverified: existing.unverified ?? [], charged: false, creditCost: CREDIT_COST.tailor }); return; }
+      const m = await one<{ title: string; company: string; description: string; resume_text: string }>(
+        "select j.title, j.company, j.description, p.resume_text from matches m join jobs j on j.id = m.job_id join profiles p on p.user_id = m.user_id where m.id = $1 and m.user_id = $2", [req.params.id, id]);
+      if (!m) { res.status(404).json({ error: "not_found" }); return; }
+      if (m.resume_text.length < 80) { res.status(400).json({ error: "resume_required" }); return; }
+      const out = await runAi(db, cfg, id, "tailor", CREDIT_COST.tailor, AI_CAPS.tailor, async () => {
+        const r = await tailor(llm!, { resume: fitTokens(m.resume_text, 5000), jobTitle: m.title, company: m.company, jobDescription: fitTokens(m.description, 1500) });
+        return { value: r.value, tokensIn: r.tokensIn, tokensOut: r.tokensOut };
+      });
+      if (!out.ok) { sendAiError(res, out.error); return; }
+      // Report any fact the output adds that the resume does not show. The list is stored with the resume.
+      const unverified = out.value.unverified.length ? out.value.unverified : unverifiedFacts(m.resume_text, out.value.content);
+      await db.query("insert into tailored_resumes (user_id, match_id, content, unverified) values ($1,$2,$3,$4::jsonb) on conflict (match_id) do nothing",
+        [id, req.params.id, out.value.content, JSON.stringify(unverified)]);
+      res.json({ content: out.value.content, unverified, charged: out.charged, creditCost: CREDIT_COST.tailor });
+    } finally {
+      tailorInFlight.delete(key);
+    }
   });
 
   // ---------- Chat ----------

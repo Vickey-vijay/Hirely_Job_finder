@@ -183,7 +183,7 @@ else
 fi
 
 # keep the log small
-if [ "$(wc -l < "$LOG" 2>/dev/null || echo 0)" -gt 2000 ]; then
+if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 2000 ]; then
   tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 exit 0

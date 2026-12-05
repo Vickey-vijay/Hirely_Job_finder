@@ -42,7 +42,7 @@ function raw(url: string, host: string, method: string, path: string, o: { cooki
 
 /** Signs in through the given host name and returns the session cookie and the Set-Cookie header. */
 async function signIn(url: string, host: string, email: string) {
-  const r = await raw(url, host, "POST", "/api/auth/google", { body: { credential: `cred:${email}:Test Person`, acceptedTerms: true, termsVersion: TERMS_VERSION } });
+  const r = await raw(url, host, "POST", "/api/auth/google", { body: { credential: `cred:${email}:Test Person`, acceptedTerms: true, termsVersion: TERMS_VERSION, confirmedAge18: true } });
   assert.equal(r.status, 200, `sign-in on ${host}: ${JSON.stringify(r.body)}`);
   const setCookie = String(r.headers["set-cookie"] ?? "");
   return { cookie: setCookie.split(";")[0], setCookie };

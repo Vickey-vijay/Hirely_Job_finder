@@ -12,6 +12,8 @@ import { mountLaunch, publicPageCounter, recordSignup } from "./launch/routes.js
 import { recordServerError, requestLogger } from "./launch/observe.js";
 import { optedOutByBrowser } from "./launch/analytics.js";
 import { TERMS_VERSION } from "./legal.js";
+import { mountTelemetry } from "./telemetry-routes.js";
+import { recentFailures, recordSignIn } from "./telemetry.js";
 
 export const COOKIE = "hirely_session";
 const SESSION_DAYS = 30;
@@ -19,6 +21,11 @@ const CODE_TTL_MIN = 10;
 const MAX_CODES_PER_WINDOW = 3; // codes per email per 10 minutes
 const MAX_ATTEMPTS_PER_CODE = 5;
 const MAX_ATTEMPTS_PER_EMAIL = 5; // guesses across all codes for one email per 10 minutes
+/** Brute-force lockout: failed sign-ins in a 15 minute window. Per email, and per address (a shared network gets more room). */
+export const LOCKOUT_WINDOW_MIN = 15;
+export const LOCKOUT_PER_EMAIL = 10;
+export const LOCKOUT_PER_IP = 30;
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const CONFLICT_MESSAGE = "This email is already linked to a different Google account. Sign in with the Google account you used before, or contact us for help.";
 
 export type Deps = {
@@ -34,6 +41,8 @@ export type Deps = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Sign-in requires the person to accept the current Terms and Privacy Policy version. */
 const termsOk = (b: { acceptedTerms?: unknown; termsVersion?: unknown }) => b.acceptedTerms === true && b.termsVersion === TERMS_VERSION;
+/** Sign-in also needs the person to confirm they are 18 or older (checkbox on the sign-in screen). */
+const ageOk = (b: { confirmedAge18?: unknown }) => b.confirmedAge18 === true;
 
 export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   // Admin comes only from ADMIN_EMAILS on the server (the owner). The old database flag grants nothing.
@@ -48,8 +57,12 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   app.use("/api/webhooks", express.raw({ type: "*/*", limit: "1mb" }));
   // Browser error reports are capped at 4 KB. This runs before the general parser, which then skips the request.
   app.use("/api/client-errors", express.json({ limit: "4kb" }));
+  // Telemetry batches are at most 20 small events, so 4 KB is plenty.
+  app.use("/api/t", express.json({ limit: "4kb" }));
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
+  // API answers are personal (account, matches, receipts): never cached by a browser or proxy.
+  app.use("/api", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
 
   // The admin site (ADMIN_HOST). Admin API routes answer only for that Host name; anywhere else they are a plain 404,
   // so the main site does not reveal them. Admin also still needs an ADMIN_EMAILS session (requireAdmin).
@@ -61,13 +74,20 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     });
   }
 
-  // Browsers always send Origin on cross-site POSTs. Reject anything not from our own web app.
+  // Strict origin check for state-changing requests. Rules, in order:
+  //   1. An Origin header must be one of our own web apps (ALLOWED_ORIGINS).
+  //   2. Fetch Metadata that says cross-site is refused, whatever the Origin says.
+  //   3. A request that carries the session cookie must name its Origin. Browsers send Origin on every cross-site
+  //      and every POST, so only a non-browser client without a session can omit it.
   const originGuard = (req: Request, res: Response, next: NextFunction) => {
     const origin = req.get("origin");
-    if (origin && !cfg.allowedOrigins.includes(origin)) {
-      res.status(403).json({ error: "origin_not_allowed" });
+    if (origin) {
+      if (!cfg.allowedOrigins.includes(origin)) { res.status(403).json({ error: "origin_not_allowed" }); return; }
+      next();
       return;
     }
+    if (req.get("sec-fetch-site") === "cross-site") { res.status(403).json({ error: "origin_not_allowed" }); return; }
+    if (UNSAFE_METHODS.has(req.method) && req.cookies?.[COOKIE]) { res.status(403).json({ error: "origin_required" }); return; }
     next();
   };
 
@@ -99,6 +119,24 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   };
 
   const db = product?.db;
+
+  /** Security log entry for one sign-in attempt. Skipped without a database (login-only tests). Never throws. */
+  const signInLog = async (req: Request, o: { outcome: "success" | "failure"; method: "google" | "email"; reason?: string; userId?: string; email?: string }) => {
+    if (!db) return;
+    await recordSignIn(db, cfg.jwtSecret, { ...o, ip: req.ip ?? null, userAgent: req.get("user-agent") });
+  };
+  /** A successful sign-in: logged, and the 18+ confirmation is stored with its time (kept once). */
+  const signedIn = async (req: Request, user: User, method: "google" | "email") => {
+    await signInLog(req, { outcome: "success", method, userId: user.id, email: user.email });
+    if (db) await db.query("update users set age_confirmed_at = coalesce(age_confirmed_at, now()) where id = $1", [user.id]);
+  };
+  /** Too many failed sign-ins for this email or from this address in the last 15 minutes. Google sign-in has no email yet, so only the address counts there. */
+  const lockedOut = async (req: Request, email?: string) => {
+    if (!db) return false;
+    const f = await recentFailures(db, cfg.jwtSecret, { email, ip: req.ip ?? null }, LOCKOUT_WINDOW_MIN);
+    return f.byEmail >= LOCKOUT_PER_EMAIL || f.byIp >= LOCKOUT_PER_IP;
+  };
+
   // Sign-up is an analytics event: it is skipped when the browser sends Do Not Track or Sec-GPC.
   const onNewAccount = (userId: string, req: Request) => {
     if (db && !optedOutByBrowser({ dnt: req.get("dnt"), gpc: req.get("sec-gpc") })) void recordSignup(db, userId);
@@ -110,17 +148,20 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   // ---- Google ----
   app.post("/api/auth/google", limiter, originGuard, async (req, res) => {
     if (!cfg.googleClientId) { res.status(503).json({ error: "google_login_disabled" }); return; }
-    const body = (req.body ?? {}) as { credential?: unknown; acceptedTerms?: unknown; termsVersion?: unknown };
+    const body = (req.body ?? {}) as { credential?: unknown; acceptedTerms?: unknown; termsVersion?: unknown; confirmedAge18?: unknown };
     const credential = body.credential;
     if (typeof credential !== "string" || credential.length < 20 || credential.length > 4096) {
       res.status(400).json({ error: "bad_request" });
       return;
     }
     if (!termsOk(body)) { res.status(400).json({ error: "terms_required" }); return; }
+    if (!ageOk(body)) { res.status(400).json({ error: "age_confirmation_required" }); return; }
+    if (await lockedOut(req)) { res.status(429).json({ error: "too_many_failed_signins" }); return; }
     let profile: Profile;
     try {
       profile = await verifyGoogle(credential);
     } catch {
+      await signInLog(req, { outcome: "failure", method: "google", reason: "invalid_token" });
       res.status(401).json({ error: "invalid_google_token" });
       return;
     }
@@ -128,10 +169,15 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     try {
       user = await store.upsertFromGoogle(profile, TERMS_VERSION);
     } catch (e) {
-      if (e instanceof GoogleAccountConflict) { res.status(409).json({ error: "google_account_conflict", message: CONFLICT_MESSAGE }); return; }
+      if (e instanceof GoogleAccountConflict) {
+        await signInLog(req, { outcome: "failure", method: "google", reason: "account_conflict", email: profile.email });
+        res.status(409).json({ error: "google_account_conflict", message: CONFLICT_MESSAGE });
+        return;
+      }
       throw e;
     }
     startSession(res, user);
+    await signedIn(req, user, "google");
     onNewAccount(user.id, req);
     res.json({ user: publicUser(user) });
   });
@@ -154,7 +200,7 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     try {
       await mailer.sendLoginCode(email, code);
     } catch (e) {
-      console.error("email send failed:", (e as Error).message);
+      console.error("email send failed:", (e as Error).message); // the error text has no address or code in it
       res.status(502).json({ error: "email_failed" });
       return;
     }
@@ -163,31 +209,40 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
 
   // ---- Email code: step 2, verify ----
   app.post("/api/auth/email/verify", limiter, originGuard, async (req, res) => {
-    const { email: rawEmail, code, acceptedTerms, termsVersion } = (req.body ?? {}) as { email?: unknown; code?: unknown; acceptedTerms?: unknown; termsVersion?: unknown };
+    const { email: rawEmail, code, acceptedTerms, termsVersion, confirmedAge18 } = (req.body ?? {}) as { email?: unknown; code?: unknown; acceptedTerms?: unknown; termsVersion?: unknown; confirmedAge18?: unknown };
     const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
     if (!EMAIL_RE.test(email) || typeof code !== "string" || !/^\d{6}$/.test(code)) {
       res.status(400).json({ error: "bad_request" });
       return;
     }
     if (!termsOk({ acceptedTerms, termsVersion })) { res.status(400).json({ error: "terms_required" }); return; }
+    if (!ageOk({ confirmedAge18 })) { res.status(400).json({ error: "age_confirmation_required" }); return; }
+    if (await lockedOut(req, email)) { res.status(429).json({ error: "too_many_failed_signins" }); return; }
 
     // Count the attempt first, atomically, then compare. Parallel guesses cannot all pass the limit.
     const ch = await store.claimAttempt(email);
     if ((await store.attemptsSince(email, CODE_TTL_MIN)) > MAX_ATTEMPTS_PER_EMAIL) {
+      await signInLog(req, { outcome: "failure", method: "email", reason: "too_many_attempts", email });
       res.status(429).json({ error: "too_many_attempts" });
       return;
     }
-    if (!ch || ch.attempts > MAX_ATTEMPTS_PER_CODE) { res.status(401).json({ error: "invalid_code" }); return; }
+    if (!ch || ch.attempts > MAX_ATTEMPTS_PER_CODE) {
+      await signInLog(req, { outcome: "failure", method: "email", reason: "invalid_code", email });
+      res.status(401).json({ error: "invalid_code" });
+      return;
+    }
 
     const given = Buffer.from(hashCode(email, code), "hex");
     const stored = Buffer.from(ch.codeHash, "hex");
     if (given.length !== stored.length || !timingSafeEqual(given, stored)) {
+      await signInLog(req, { outcome: "failure", method: "email", reason: "invalid_code", email });
       res.status(401).json({ error: "invalid_code" });
       return;
     }
     await store.consumeChallenge(ch.id); // single use
     const user = await store.upsertFromEmail(email, TERMS_VERSION);
     startSession(res, user);
+    await signedIn(req, user, "email");
     onNewAccount(user.id, req);
     res.json({ user: publicUser(user) });
   });
@@ -217,6 +272,10 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   if (product) {
     app.use("/api/public/config", publicPageCounter(product.db));
     mountProduct(app, { ...product, cfg, emailLogin: mailer.enabled, mailer }, { requireUser, originGuard, limiter });
+    mountTelemetry(app, {
+      cfg, db: product.db, requireUser, originGuard,
+      currentUser: async (req) => { const u = await sessionUser(req); return u ? { id: u.id, email: u.email, isAdmin: isAdmin(u) } : undefined; },
+    });
     mountLaunch(app, {
       cfg, db: product.db, requireUser, originGuard,
       currentUser: async (req) => { const u = await sessionUser(req); return u ? { id: u.id, email: u.email, isAdmin: isAdmin(u) } : undefined; },

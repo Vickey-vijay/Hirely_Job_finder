@@ -216,8 +216,8 @@ export async function grantAccess(db: Db, input: GrantInput, now = new Date()): 
 
 /** Stops the access a grant gave: its plan row and its own credits. Credits are expired, not deleted. */
 async function withdrawGrant(tx: Db, grant: { id: string; user_id: string | null }, reason: string) {
-  const subs = await tx.query<{ id: string }>(
-    "update subscriptions set status = 'cancelled', cancel_reason = $2, updated_at = now() where provider_ref in ($1, $3) and status = 'active' returning id",
+  const subs = await tx.query<{ id: string; plan: string }>(
+    "update subscriptions set status = 'cancelled', cancel_reason = $2, updated_at = now() where provider_ref in ($1, $3) and status = 'active' returning id, plan",
     [`manual:${grant.id}`, reason, `launch:${grant.id}`]);
   if (grant.user_id) {
     // Plus-month credits are keyed "<subscription id>:<period start>", so match that prefix too.
@@ -226,6 +226,16 @@ async function withdrawGrant(tx: Db, grant: { id: string; user_id: string | null
       `update credit_grants set expires_at = least(expires_at, now())
        where user_id = $1 and expires_at > now() and (order_id = $2 or order_id like any($3::text[]))`,
       [grant.user_id, `ledger:${grant.id}`, prefixes]);
+    // Basic trial credits are keyed 'trial' (one per person, not per subscription), so the match above misses them.
+    // Revoking a Basic plan ends them, unless the person still has another live Basic plan.
+    if (subs.some((s) => s.plan === "basic")) {
+      const stillBasic = await tx.query(
+        "select 1 from subscriptions where user_id = $1 and plan = 'basic' and status = 'active' and current_period_end > now() limit 1", [grant.user_id]);
+      if (!stillBasic.length) {
+        await tx.query(
+          "update credit_grants set expires_at = least(expires_at, now()) where user_id = $1 and source = 'trial' and expires_at > now()", [grant.user_id]);
+      }
+    }
   }
 }
 

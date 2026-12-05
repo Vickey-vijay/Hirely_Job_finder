@@ -23,7 +23,7 @@ const base = {
   GOOGLE_CLIENT_ID: "1.apps.googleusercontent.com",
 };
 const ORIGIN = "http://localhost:5173";
-const TERMS = { acceptedTerms: true, termsVersion: TERMS_VERSION };
+const TERMS = { acceptedTerms: true, termsVersion: TERMS_VERSION, confirmedAge18: true };
 
 /** Google tokens used in these tests map to fixed accounts. */
 const GOOGLE_USERS: Record<string, { sub: string; email: string; name: string }> = {

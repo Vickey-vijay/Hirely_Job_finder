@@ -12,6 +12,8 @@ import { TERMS_VERSION } from "../src/legal.js";
 
 /** Shared test harness: real API, PGlite database, recorded mail and Telegram, and a fake model. No network. */
 
+export const ORIGIN = "http://localhost:5173";
+
 export const BASE_ENV = {
   JWT_SECRET: "x".repeat(40), DATABASE_URL: "postgres://u:p@localhost/db", ALLOWED_ORIGINS: "http://localhost:5173",
   INGEST_ENABLED: "false", GOOGLE_CLIENT_ID: "1.apps.googleusercontent.com", SUPPORT_EMAIL: "support@hirely.test",
@@ -90,7 +92,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
     let cookie = "";
     const send = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
       const payload = body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(withTerms(path, body));
-      const res = await fetch(url + path, { method, headers: { "Content-Type": "application/json", Cookie: cookie, ...headers }, body: payload });
+      const res = await fetch(url + path, { method, headers: { "Content-Type": "application/json", Origin: ORIGIN, Cookie: cookie, ...headers }, body: payload });
       const set = res.headers.get("set-cookie");
       if (set) cookie = set.split(";")[0];
       const text = await res.text();
@@ -102,7 +104,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
     const upload = async (path: string, filename: string, content: string) => {
       const fd = new FormData();
       fd.append("file", new Blob([content], { type: "text/plain" }), filename);
-      const res = await fetch(url + path, { method: "POST", headers: { Cookie: cookie }, body: fd });
+      const res = await fetch(url + path, { method: "POST", headers: { Origin: ORIGIN, Cookie: cookie }, body: fd });
       const text = await res.text();
       let parsed: any = null;
       if (text) { try { parsed = JSON.parse(text); } catch { parsed = text; } }
@@ -131,7 +133,7 @@ export type Person = Awaited<ReturnType<Harness["user"]>>;
 /** Sign-in needs the current Terms version. Tests add it, so each test can focus on what it checks. */
 export function withTerms(path: string, body: unknown): unknown {
   if (/\/api\/auth\/(google|email\/verify)$/.test(path) && body && typeof body === "object") {
-    return { acceptedTerms: true, termsVersion: TERMS_VERSION, ...(body as object) };
+    return { acceptedTerms: true, termsVersion: TERMS_VERSION, confirmedAge18: true, ...(body as object) };
   }
   return body;
 }

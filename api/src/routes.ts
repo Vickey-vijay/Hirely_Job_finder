@@ -24,6 +24,7 @@ import { mountRelaunch } from "./routes-relaunch.js";
 import { optedOutByBrowser, recordEvent, recordOnce } from "./launch/analytics.js";
 import { anonymiseLedger, refundPolicyText } from "./launch/money.js";
 import { normaliseMobile } from "./mobile.js";
+import { emailKey } from "./telemetry.js";
 
 /** Resume uploads per person per 24 hours. Every attempt counts, including files that fail to read. */
 const RESUME_UPLOADS_PER_DAY = 5;
@@ -274,7 +275,7 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   /** Everything we hold about the signed-in person, as one JSON file (data portability). */
   app.get("/api/account/export", g.requireUser, exportLimiter, async (req, res) => {
     const u = U(req);
-    const [account, profile, matches, payments, notifications, tailored, credits] = await Promise.all([
+    const [account, profile, matches, payments, notifications, tailored, credits, signins, activeDays, telemetry, aiUsage] = await Promise.all([
       one(`select email, name, picture, created_at as "createdAt", terms_version as "termsVersion", terms_accepted_at as "termsAcceptedAt" from users where id = $1`, [u.id]),
       // select * includes mobile_number and mobile_consent_at, so the export carries the mobile number and its consent time.
       one("select * from profiles where user_id = $1", [u.id]),
@@ -285,10 +286,19 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       db.query(`select j.title, j.company, t.content, t.created_at as "createdAt", t.delivered_at as "deliveredAt"
         from tailored_resumes t join matches m on m.id = t.match_id join jobs j on j.id = m.job_id where t.user_id = $1 order by t.created_at desc`, [u.id]),
       db.query(`select source, amount, used, granted_at as "grantedAt", expires_at as "expiresAt" from credit_grants where user_id = $1 order by granted_at desc`, [u.id]),
+      // Security log: this person's own sign-ins (their address included, since it is their data).
+      db.query(`select created_at as "createdAt", outcome, method, reason, ip, browser, os from signin_log where user_id = $1 order by created_at desc`, [u.id]),
+      db.query(`select to_char(day, 'YYYY-MM-DD') as day from user_activity_days where user_id = $1 order by day desc`, [u.id]),
+      db.query(`select created_at as "createdAt", name, el, route from telemetry_events where user_id = $1 order by created_at desc limit 5000`, [u.id]),
+      db.query(`select to_char(day, 'YYYY-MM-DD') as day, feature, calls, tokens_in as "tokensIn", tokens_out as "tokensOut", cost_paise as "costPaise"
+        from telemetry_ai_daily where user_id = $1
+        union all select to_char((created_at at time zone 'Asia/Kolkata')::date, 'YYYY-MM-DD'), feature, 1, tokens_in, tokens_out, est_cost_paise
+        from ai_ledger where user_id = $1 and status = 'committed' order by 1 desc`, [u.id]),
     ]);
     if (profile) delete (profile as Record<string, unknown>).user_id;
     res.setHeader("Content-Disposition", "attachment; filename=\"hirely-my-data.json\"");
-    res.json({ exportedAt: new Date().toISOString(), account, profile: profile ?? null, matches, payments, notifications, tailoredResumes: tailored, aiCredits: credits });
+    res.json({ exportedAt: new Date().toISOString(), account, profile: profile ?? null, matches, payments, notifications, tailoredResumes: tailored, aiCredits: credits,
+      signIns: signins, activeDays, usageEvents: telemetry, aiUsage });
   });
 
   /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
@@ -300,6 +310,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     await db.transaction(async (tx) => {
       await anonymiseLedger(tx, u.id);
       await tx.query("update launch_codes set redeemed_by = null where redeemed_by = $1", [u.id]);
+      // Failed sign-ins for this email before or without an account are matched by the keyed hash of the address.
+      await tx.query("delete from signin_log where email_key = $1", [emailKey(cfg.jwtSecret, u.email)]);
       await tx.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications, credits, chat, events, feedback
     });
     res.clearCookie("hirely_session", { path: "/" });
