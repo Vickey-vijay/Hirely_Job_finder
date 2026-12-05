@@ -2,11 +2,19 @@ import { api } from "./api";
 
 /**
  * Client-side privacy helpers. No third-party scripts, no cookies, no local identifiers.
- * - routeName: the page name without ids or query strings, so no personal id leaves the browser.
- * - scrub: removes email-like and token-like text before an error message is sent.
- * - track: browser events only, and only when Do Not Track and Global Privacy Control are off.
- * - installErrorReporting: sends uncaught errors to /api/client-errors (server scrubs again, caps at 500 characters).
+ * - pageName: one of the server's fixed page names, so no id or query string leaves the browser.
+ * - usage events (POST /api/t): page_view, click, ai_open, plan_view, signup_start. A click sends only the fixed
+ *   data-t slug of the button or link, never its text or any input value. Batched, at most 20 per call.
+ * - nothing is sent with Do Not Track or Global Privacy Control, or when the person has switched feature records off.
+ * - scrub / installErrorReporting: error messages with email-like and token-like text removed.
  */
+
+const PAGES: Record<string, string> = {
+  "": "home", dashboard: "dashboard", jobs: "matches", profile: "profile", plans: "plans", pricing: "plans", settings: "settings",
+  account: "account", admin: "admin", receipts: "receipts", welcome: "intake", ai: "ai", ask: "ai", privacy: "privacy",
+  terms: "terms", contact: "contact", refunds: "refunds",
+};
+export const pageName = (path: string): string => PAGES[path.split(/[?#]/)[0].split("/")[1] ?? ""] ?? "other";
 
 const ID_SEGMENT = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[A-Za-z0-9_-]{20,})$/i;
 
@@ -29,15 +37,65 @@ export function analyticsAllowed(): boolean {
   return navigator.doNotTrack !== "1" && nav.globalPrivacyControl !== true;
 }
 
-export function browserAsksNoTracking(): boolean {
-  return !analyticsAllowed();
+export const browserAsksNoTracking = (): boolean => !analyticsAllowed();
+
+/* ---------- Usage events ---------- */
+
+export type UsageName = "page_view" | "click" | "ai_open" | "plan_view" | "signup_start";
+type UsageEvent = { n: UsageName; p: { el?: string; route: string } };
+
+const MAX_BATCH = 20;
+const SLUG = /^[a-z0-9_.-]{1,60}$/;
+let queue: UsageEvent[] = [];
+let timer = 0;
+/** null = not known yet (signed in, setting still loading): events wait. false = opted out: events are dropped. */
+let consent: boolean | null = null;
+
+export function setUsageConsent(value: boolean | null) {
+  consent = value;
+  if (value === false) queue = [];
+  else if (value === true) schedule();
 }
 
-/** Sends one browser event. Refused quietly when the browser asks for no tracking. */
+export function usage(n: UsageName, el?: string) {
+  if (consent === false || !analyticsAllowed()) return;
+  queue.push({ n, p: { ...(el && SLUG.test(el) ? { el } : {}), route: pageName(window.location.pathname) } });
+  if (queue.length > 100) queue = queue.slice(-100); // never grows without limit
+  if (queue.length >= MAX_BATCH) flush(); else schedule();
+}
+
+function schedule() {
+  if (!timer && queue.length) timer = window.setTimeout(flush, 4000);
+}
+
+export function flush() {
+  window.clearTimeout(timer);
+  timer = 0;
+  if (consent !== true || !analyticsAllowed()) return;
+  while (queue.length) {
+    const body = JSON.stringify({ events: queue.splice(0, MAX_BATCH) });
+    const sent = typeof navigator.sendBeacon === "function" && navigator.sendBeacon("/api/t", new Blob([body], { type: "application/json" }));
+    if (!sent) fetch("/api/t", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true, credentials: "same-origin" }).catch(() => {});
+  }
+}
+
+/** Call once at start-up: clicks on [data-t] buttons and links, and a flush when the page is hidden. */
+export function installUsage() {
+  document.addEventListener("click", (e) => {
+    const el = (e.target as Element | null)?.closest?.("button[data-t], a[data-t]")?.getAttribute("data-t");
+    if (el) usage("click", el);
+  }, true);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+  window.addEventListener("pagehide", flush);
+}
+
+/** Server-side feature event (existing endpoint). Refused quietly when the browser asks for no tracking. */
 export function track(name: "page_view" | "apply_link_click" | "whatsapp_pay_click", props?: { route?: string; plan?: string }) {
   if (!analyticsAllowed()) return;
   api.launch.event(name, props).catch(() => { /* analytics never shows an error to the person */ });
 }
+
+/* ---------- Error reports ---------- */
 
 let sent = 0;
 const MAX_PER_LOAD = 10;

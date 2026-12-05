@@ -178,6 +178,9 @@ const MESSAGES: Record<string, string> = {
   invalid_email: "That email does not look right. Please check it.",
   invalid_code: "That code is wrong or expired. Check it, or request a new one.",
   terms_required: "Please agree to the Terms and Privacy Policy to continue.",
+  age_confirmation_required: "Please confirm that you are 18 or older to continue.",
+  too_many_failed_signins: "Too many failed sign-ins. Please wait 15 minutes and try again.",
+  tailor_in_progress: "Your resume for this job is already being written. Wait a moment.",
   google_account_conflict: "This email is already linked to a different Google account.",
   google_login_disabled: "Google sign-in is not switched on yet.",
   invalid_google_token: "Google sign-in did not go through. Please try again.",
@@ -321,6 +324,10 @@ export const api = {
     audit: (limit = 200) => call<{ rows: { id: number; adminEmail: string; action: string; target: string; before: unknown; after: unknown; createdAt: string }[] }>("GET", `/api/admin/audit${qs({ limit: String(limit) })}`),
     errors: () => call<{ rows: { source: string; route: string; status: number | null; message: string; createdAt: string; requestId: string | null }[] }>("GET", "/api/admin/errors"),
     analytics: () => call<Record<string, any>>("GET", "/api/admin/analytics"),
+    /** First-party usage numbers (api/src/telemetry-routes.ts). */
+    telemetry: <T = Record<string, any>>(what: "actives" | "retention" | "funnel" | "pageviews" | "buttons" | "signins" | "ai", params: Record<string, string> = {}) =>
+      call<T>("GET", `/api/admin/telemetry/${what}${Object.keys(params).length ? qs(params) : ""}`),
+    telemetryCsvUrl: (table: "signins" | "ai" | "events") => `/api/admin/telemetry/export.csv?table=${table}`,
 
     // Existing admin screens (overview, sources, users, niche requests, AI)
     overview: () => call<Record<string, any>>("GET", "/api/admin/overview"),
@@ -368,4 +375,33 @@ export function loadRazorpay(): Promise<void> {
     });
   }
   return razorpayLoad;
+}
+
+// ---------- Telemetry: POST /api/t (first party). Element and route are names, never text, values, ids or URLs. ----------
+// The server enforces the same rules, drops anything else, and stores nothing when DNT or GPC is on.
+type TrackName = "page_view" | "click" | "ai_open" | "plan_view" | "signup_start";
+type TrackEvent = { n: TrackName; p?: { el?: string; route?: string } };
+const trackQueue: TrackEvent[] = [];
+let trackTimer: number | undefined;
+
+const trackOff = () =>
+  typeof navigator !== "undefined" && (navigator.doNotTrack === "1" || (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true);
+
+function flushTrack() {
+  trackTimer = undefined;
+  const events = trackQueue.splice(0, 20); // the server takes at most 20 per call
+  if (events.length === 0) return;
+  void fetch("/api/t", {
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", keepalive: true,
+    body: JSON.stringify({ events }),
+  }).catch(() => {});
+  if (trackQueue.length) trackTimer = window.setTimeout(flushTrack, 0);
+}
+
+/** Queues one event and sends the queue in a batch after about 1.5 seconds. `el` must be a short slug such as "save_job". */
+export function track(n: TrackName, el?: string, route?: string) {
+  if (trackOff()) return;
+  if (el !== undefined && !/^[a-z0-9_.-]{1,60}$/.test(el)) return;
+  trackQueue.push({ n, p: { ...(el ? { el } : {}), ...(route ? { route } : {}) } });
+  if (trackTimer === undefined) trackTimer = window.setTimeout(flushTrack, 1500);
 }

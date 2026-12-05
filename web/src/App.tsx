@@ -2,7 +2,9 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 import { useAuth } from "./auth";
 import { useAccount } from "./account";
 import { AdminFrame, Loading } from "./components/app";
-import Landing, { Pricing } from "./pages/Landing";
+import Landing from "./pages/Landing";
+import Pricing from "./pages/Pricing";
+import Account from "./pages/Account";
 import Login from "./pages/Login";
 import Onboarding from "./pages/Onboarding";
 import Jobs from "./pages/Jobs";
@@ -30,8 +32,8 @@ function Private({ children, onboarded = true, admin = false }: { children: JSX.
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (admin && !user.isAdmin) {
     if (config?.site?.onAdminHost) {
-      return <AdminFrame><main className="hx-main"><p className="hx-notice warn">This account is not an admin. Sign in with the owner's email to use this site.</p>
-        <div><button type="button" className="hx-press hx-pill quiet small" onClick={async () => { await signOut(); nav("/login", { replace: true }); }}>Sign out</button></div></main></AdminFrame>;
+      return <AdminFrame><p className="hx-notice warn">This account is not an admin. Sign in with the owner's email to use this site.</p>
+        <div><button type="button" className="hx-pill quiet" onClick={async () => { await signOut(); nav("/login", { replace: true }); }}>Sign out</button></div></AdminFrame>;
     }
     return <Navigate to="/dashboard" replace />;
   }
@@ -75,6 +77,7 @@ export default function App() {
       <Route path="/plans" element={<Private onboarded={false}><Plans /></Private>} />
       <Route path="/receipts" element={<Private onboarded={false}><ReceiptList /></Private>} />
       <Route path="/receipts/:id" element={<Private onboarded={false}><ReceiptView /></Private>} />
+      <Route path="/account" element={<Private onboarded={false}><Account /></Private>} />
       <Route path="/settings" element={<Private onboarded={false}><Settings /></Private>} />
       <Route path="/admin" element={adminOnOtherHost ? <Navigate to="/" replace /> : <Private admin><Admin /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -12,29 +12,27 @@ export function ReceiptList() {
   useEffect(() => { api.launch.receipts().then((r) => setRows(r.receipts)).catch((e) => setError(errorText(e))); }, []);
 
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="rc-title">
-        <header>
-          <h1 id="rc-title" className="hx-h1">Receipts</h1>
-          <Link className="hx-press hx-pill quiet small" to="/plans">Back to plans</Link>
-        </header>
+    <AppFrame labelledBy="rc-title">
+        <div className="page-head">
+          <h1 id="rc-title">Receipts</h1>
+          <p><Link className="hx-link" to="/plans">Back to plans</Link></p>
+        </div>
         <ErrorLine msg={error} />
         {!rows && !error && <Loading label="Loading receipts" />}
         {rows && rows.length === 0 && <p className="hx-empty">No receipts yet. A receipt appears here once a payment is switched on.</p>}
         {rows && rows.length > 0 && (
-          <div className="hx-card plain hx-stack" style={{ gap: 0, padding: "4px 16px" }}>
+          <ul className="rows">
             {rows.map((r) => (
-              <Link key={r.id} to={`/receipts/${encodeURIComponent(r.id)}`} className="hx-switch hx-press" style={{ textDecoration: "none" }}>
-                <div className="txt">
-                  <b>Receipt {r.receiptNumber}</b>
-                  <span className="hx-hint">{fmtDate(r.createdAt)} &middot; {METHOD[r.method] ?? r.method} &middot; {r.product}</span>
-                </div>
-                <span className="hx-badge">{rupees(r.amountPaise)}</span>
-              </Link>
+              <li key={r.id}>
+                <Link to={`/receipts/${encodeURIComponent(r.id)}`} className="item" data-t="receipt-open">
+                  <span><b>Receipt {r.receiptNumber}</b></span>
+                  <span className="hx-sub">{fmtDate(r.createdAt)} · {METHOD[r.method] ?? r.method} · {r.product}</span>
+                  <span className="end">{rupees(r.amountPaise)}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </main>
     </AppFrame>
   );
 }
@@ -47,21 +45,17 @@ export function ReceiptView() {
   useEffect(() => { api.launch.receipt(id).then((x) => setR(x.receipt)).catch((e) => setError(errorText(e))); }, [id]);
 
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="rv-title">
-        <header>
-          <h1 id="rv-title" className="hx-h1">{r ? `Receipt ${r.receiptNumber}` : "Receipt"}</h1>
-          <div className="hx-row" style={{ justifyContent: "flex-end" }}>
-            {r && <button type="button" className="hx-press hx-pill quiet small" onClick={() => window.print()}>Print</button>}
-            <Link className="hx-press hx-pill quiet small" to="/receipts">All receipts</Link>
-          </div>
-        </header>
+    <AppFrame labelledBy="rv-title">
+        <div className="page-head">
+          <h1 id="rv-title">{r ? `Receipt ${r.receiptNumber}` : "Receipt"}</h1>
+          <p className="no-print"><Link className="hx-link" to="/receipts">All receipts</Link></p>
+        </div>
         <ErrorLine msg={error} />
         {!r && !error && <Loading label="Loading the receipt" />}
         {r && (
-          <article className="hx-card plain hx-stack" style={{ gap: 16 }}>
+          <article className="hx-stack">
             <p className="hx-sub">{r.title}</p>
-            <div className="hx-dl" style={{ padding: "4px 18px" }}>
+            <div className="hx-dl">
               <div><span>Receipt number</span><span>{r.receiptNumber}</span></div>
               <div><span>Date (IST)</span><span>{r.issuedAtIst}</span></div>
               <div><span>Account email</span><span>{r.accountEmail ?? "Removed at account deletion"}</span></div>
@@ -78,9 +72,9 @@ export function ReceiptView() {
             <div className="hx-hint">
               Seller: {r.seller.name}, {r.seller.address}. Email: {r.seller.contactEmail}. Grievance officer: {r.seller.grievanceName}.
             </div>
+            <div className="no-print"><button type="button" className="hx-pill" onClick={() => window.print()} data-t="receipt-print">Print or save as PDF</button></div>
           </article>
         )}
-      </main>
     </AppFrame>
   );
 }

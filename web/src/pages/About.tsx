@@ -1,16 +1,16 @@
 import { Link } from "react-router-dom";
 import { useAccount } from "../account";
-import { PublicFrame } from "../components/public";
+import { PublicFrame, supportAddress } from "../components/public";
 
 /** About the service and who runs it. Business details come only from the server settings; nothing is invented here. */
 export default function About() {
   const { config } = useAccount();
   const b = config?.business;
-  const TBA = "To be published before launch";
+  const email = supportAddress(config);
   return (
     <PublicFrame>
-      <div className="hx-sheet hx-doc">
-        <h1 className="hx-h1">About Get Me Deployed</h1>
+      <article className="hx-doc hx-stack">
+        <h1>About Get Me Deployed</h1>
         <p>Get Me Deployed helps job seekers in India and abroad see the openings that fit their resume, without scrolling every board every day. We read your resume once, check company career boards for your niche, and score each new job from 1 to 10 with the reasons.</p>
         <h2>What we do not do</h2>
         <ul>
@@ -23,13 +23,13 @@ export default function About() {
         <p>Company career boards that we are connected to. We show the job, the company and a link to the original listing. Coverage grows as we add boards, and we say so when a niche is new to us.</p>
         <h2>Who runs Get Me Deployed</h2>
         <dl className="hx-dl">
-          <div><dt><span>Business</span></dt><dd><span>{b?.name || "Get Me Deployed"}</span></dd></div>
-          <div><dt><span>Address</span></dt><dd><span>{b?.address || TBA}</span></dd></div>
-          <div><dt><span>Contact email</span></dt><dd><span>{b?.contactEmail || config?.supportEmail || TBA}</span></dd></div>
-          <div><dt><span>Grievance officer</span></dt><dd><span>{b?.grievanceName || TBA}</span></dd></div>
+          <div><dt>Business</dt><dd>{b?.name || "Get Me Deployed"}</dd></div>
+          {b?.address && <div><dt>Address</dt><dd>{b.address}</dd></div>}
+          <div><dt>Contact email</dt><dd><a href={`mailto:${email}`}>{email}</a></dd></div>
+          {b?.grievanceName && <div><dt>Grievance officer</dt><dd>{b.grievanceName}</dd></div>}
         </dl>
-        <p>Read our <Link to="/terms">Terms</Link>, <Link to="/privacy">Privacy Policy</Link>, <Link to="/refunds">Refund policy</Link>, or <Link to="/contact">contact us</Link>.</p>
-      </div>
+        <p>Read our <Link to="/pricing">Pricing</Link>, <Link to="/terms">Terms</Link>, <Link to="/privacy">Privacy Policy</Link>, <Link to="/refunds">Refund policy</Link>, or <Link to="/contact">contact us</Link>.</p>
+      </article>
     </PublicFrame>
   );
 }

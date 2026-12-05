@@ -1,41 +1,31 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { Briefcase, ChatCircleDots, CreditCard, GearSix, House, ShieldCheck, Sparkle, SignOut, UserCircle } from "@phosphor-icons/react";
-import Pet, { type PetMood } from "../design/Pet";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Briefcase, ChatCircle, House, Sparkle, UserCircle } from "@phosphor-icons/react";
 import { useAuth } from "../auth";
-import { useAccount } from "../account";
 import { api, fmtDate, type Credits } from "../api";
-import { FeedbackButton } from "./launch";
+import { setUsageConsent, usage } from "../telemetry";
 
-/* ---------- Shared app state: toast, pet mood, credits ---------- */
+/* ---------- Shared app state: toast, credits, usage consent ---------- */
 
 type AppCtx = {
   toast: (msg: string) => void;
-  say: (mood: PetMood, msg?: string) => void;
   credits: Credits | null;
   refreshCredits: () => Promise<void>;
 };
 const Ctx = createContext<AppCtx>(null!);
 export const useApp = () => useContext(Ctx);
 
-/** Pet mood and speech change only on real events (called from the pages). */
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [msg, setMsg] = useState("");
-  const [pet, setPet] = useState<{ mood: PetMood; message?: string }>({ mood: "idle" });
   const [credits, setCredits] = useState<Credits | null>(null);
   const toastTimer = useRef(0);
-  const petTimer = useRef(0);
+  const { pathname } = useLocation();
 
   const toast = useCallback((m: string) => {
     window.clearTimeout(toastTimer.current);
     setMsg(m);
-    toastTimer.current = window.setTimeout(() => setMsg(""), 2600);
-  }, []);
-  const say = useCallback((mood: PetMood, m?: string) => {
-    window.clearTimeout(petTimer.current);
-    setPet({ mood, message: m });
-    petTimer.current = window.setTimeout(() => setPet({ mood: "idle" }), 4000);
+    toastTimer.current = window.setTimeout(() => setMsg(""), 4000);
   }, []);
   const refreshCredits = useCallback(async () => {
     try { setCredits(await api.credits()); } catch { setCredits(null); }
@@ -43,168 +33,138 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (user) void refreshCredits(); else setCredits(null); }, [user, refreshCredits]);
 
+  // Usage events: signed out, only the browser setting applies. Signed in, wait for the account's own switch.
+  useEffect(() => {
+    if (loading) return;
+    if (!user) { setUsageConsent(true); return; }
+    setUsageConsent(null);
+    let live = true;
+    api.launch.analyticsSettings().then((r) => { if (live) setUsageConsent(r.enabled); }).catch(() => { if (live) setUsageConsent(false); });
+    return () => { live = false; };
+  }, [user, loading]);
+
+  useEffect(() => {
+    usage("page_view");
+    if (pathname === "/ai" || pathname === "/ask") usage("ai_open", pathname.slice(1));
+    if (pathname === "/plans" || pathname === "/pricing") usage("plan_view", pathname.slice(1));
+    document.getElementById("main")?.focus({ preventScroll: true });
+    if (!window.location.hash) window.scrollTo(0, 0); // a link to a section (#coupon) keeps its place
+  }, [pathname]);
+
   return (
-    <Ctx.Provider value={{ toast, say, credits, refreshCredits }}>
+    <Ctx.Provider value={{ toast, credits, refreshCredits }}>
       {children}
-      {msg && <div className="hx-toast" role="status" aria-live="polite">{msg}</div>}
-      <PetSlot mood={pet.mood} message={pet.message} />
+      <div role="status" aria-live="polite">{msg && <div className="hx-toast">{msg}</div>}</div>
     </Ctx.Provider>
   );
 }
 
-/** The pet is shown on signed-in pages only; clicking it opens Ask the team. */
-function PetSlot({ mood, message }: { mood: PetMood; message?: string }) {
-  const { user } = useAuth();
-  const nav = useNavigate();
-  const { say } = useApp();
-  if (!user) return null;
-  return <Pet mood={mood} message={message} onOpen={() => { say("happy", "I am here. Ask me about your matches or your resume."); nav("/ask"); }} />;
+/** "50 AI credits left, until 5 Jan 2027." in one line. Nothing when there are no credits. */
+export function CreditsLine({ credits }: { credits: Credits | null }) {
+  if (!credits || credits.granted <= 0) return null;
+  return <p className="hx-hint">{credits.remaining} AI credits left{credits.nearestExpiry ? `, until ${fmtDate(credits.nearestExpiry)}` : ""}.</p>;
 }
 
-/* ---------- Credits ring and bar (rail on desktop, AI page on phones) ---------- */
-
-const R = 52, C = 2 * Math.PI * R;
-export function CreditRing({ remaining, granted, used }: { remaining: number; granted: number; used: number }) {
-  const usedLen = granted > 0 ? (used / granted) * C : 0;
-  return (
-    <div className="hx-ring" role="img" aria-label={`${remaining} AI credits left of ${granted}`}>
-      <svg width="116" height="116" viewBox="0 0 116 116" style={{ transform: "rotate(-90deg)" }} aria-hidden>
-        <circle cx="58" cy="58" r={R} fill="none" stroke="rgba(128,128,128,.22)" strokeWidth="10" />
-        {usedLen > 0 && <circle cx="58" cy="58" r={R} fill="none" stroke="var(--sand)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${Math.max(usedLen - 6, 0.1)} ${C}`} />}
-      </svg>
-      <b>{remaining}<small>credits left</small></b>
-    </div>
-  );
-}
-
-/** Used / remaining bar and expiry, from /api/credits. Nothing is shown when there are no credits. */
-export function CreditsSummary({ credits, onRail = false }: { credits: Credits; onRail?: boolean }) {
-  const used = credits.used;
-  const pct = credits.granted > 0 ? Math.min(100, (used / credits.granted) * 100) : 0;
-  return (
-    <div>
-      <div className="hx-barline" style={{ marginTop: onRail ? 10 : 0, color: onRail ? undefined : "var(--soft)" }}>
-        <span>{used} used of {credits.granted}</span>
-        <span>{credits.nearestExpiry ? `Ends ${fmtDate(credits.nearestExpiry)}` : ""}</span>
-      </div>
-      <div className="hx-bar" role="progressbar" aria-valuemin={0} aria-valuemax={credits.granted} aria-valuenow={used} aria-label="AI credits used" style={{ marginTop: 6 }}>
-        <span style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
-/* ---------- The shared frame: rail on desktop, bottom bar on phones ---------- */
+/* ---------- The shared frame: five places, bottom tabs on phones ---------- */
 
 const NAV = [
-  { to: "/dashboard", label: "Home", Icon: House },
-  { to: "/jobs", label: "Jobs", Icon: Briefcase },
-  { to: "/ai", label: "AI Resume", Icon: Sparkle },
-  { to: "/ask", label: "Ask the team", Icon: ChatCircleDots },
-  { to: "/profile", label: "Profile", Icon: UserCircle },
-  { to: "/plans", label: "Plans", Icon: CreditCard },
-  { to: "/settings", label: "Settings", Icon: GearSix },
-] as const;
+  { to: "/dashboard", label: "Home", Icon: House, also: [] as string[] },
+  { to: "/jobs", label: "Jobs", Icon: Briefcase, also: [] },
+  { to: "/ai", label: "AI tools", Icon: Sparkle, also: [] },
+  { to: "/ask", label: "Ask", Icon: ChatCircle, also: [] },
+  { to: "/account", label: "Account", Icon: UserCircle, also: ["/profile", "/plans", "/settings", "/receipts", "/admin"] },
+];
 
-export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "wide"; children: ReactNode }) {
-  const { user, signOut } = useAuth();
-  const { account, config } = useAccount();
-  const { credits } = useApp();
-  const nav = useNavigate();
-  const first = (user?.name || "there").split(/\s+/)[0];
-  const sub = account?.subscription;
-  const newCount = account?.matches.total ?? 0;
+export function Brand({ to, children = "Get Me Deployed" }: { to: string; children?: ReactNode }) {
+  return <Link to={to} className="brand" data-t="nav-brand"><i aria-hidden />{children}</Link>;
+}
 
-  const doSignOut = async () => {
-    await signOut();
-    nav("/", { replace: true });
-  };
-
-  // The admin link shows here only when ADMIN_HOST is not set. With a separate admin site, the main site has no admin link.
-  const items = user?.isAdmin && !config?.site?.adminHostConfigured ? [...NAV, { to: "/admin", label: "Admin", Icon: ShieldCheck } as const] : NAV;
-
+export function AppFrame({ wide = false, labelledBy, children }: { wide?: boolean; labelledBy?: string; children: ReactNode }) {
+  const { pathname } = useLocation();
   return (
-    <div className="hx">
-      <div className={`hx-window ${variant}`}>
-        <aside className="hx-rail" aria-label="Account and navigation">
-          <div className="hx-me">
-            <NavLink to="/profile" className="hx-press hx-avatar" aria-label="Open your profile">
-              {user?.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : first.slice(0, 1).toUpperCase()}
-            </NavLink>
-            <h2>Hi, {first}!</h2>
-            <p>{sub ? `${sub.planName} plan` : "No plan yet"} &middot; {newCount} new {newCount === 1 ? "match" : "matches"}</p>
-          </div>
-          <nav className="hx-nav" aria-label="Main">
-            {items.map(({ to, label, Icon }) => (
-              <NavLink key={to} to={to} className={`hx-press ${to === "/plans" || to === "/admin" ? "nav-extra" : ""}`}>
-                <Icon size={20} weight="fill" aria-hidden />
+    <>
+      <a href="#main" className="skip">Skip to content</a>
+      <header className="top">
+        <Brand to="/dashboard" />
+        <nav className="nav app-nav" aria-label="Main">
+          {NAV.map(({ to, label, Icon, also }) => {
+            const inside = also.some((a) => pathname === a || pathname.startsWith(`${a}/`));
+            return (
+              <NavLink key={to} to={to} aria-current={inside ? "page" : undefined} data-t={`nav-${to.slice(1)}`}>
+                <Icon size={24} weight={inside || pathname === to ? "fill" : "regular"} aria-hidden />
                 <span>{label}</span>
               </NavLink>
-            ))}
-          </nav>
-          <FeedbackButton />
-          <div className="hx-credits">
-            {credits && credits.granted > 0 ? (
-              <>
-                <CreditRing remaining={credits.remaining} granted={credits.granted} used={credits.used} />
-                <CreditsSummary credits={credits} onRail />
-                <button type="button" className="hx-press hx-pill" onClick={() => nav("/plans")}>Top up credits</button>
-              </>
-            ) : (
-              <button type="button" className="hx-press hx-pill quiet" style={{ width: "100%", color: "#fff", background: "transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.3)" }} onClick={() => nav("/plans")}>
-                {sub ? "Get AI credits" : "Choose a plan"}
-              </button>
-            )}
-            <div className="hx-logout">
-              <button type="button" className="hx-press" onClick={doSignOut} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 16, background: "transparent", font: "700 14px Nunito, sans-serif", width: "100%" }}>
-                <SignOut size={20} weight="fill" aria-hidden />Log out
-              </button>
-            </div>
-          </div>
-        </aside>
-        {children}
-      </div>
-    </div>
+            );
+          })}
+        </nav>
+      </header>
+      <main id="main" tabIndex={-1} className={`hx-main ${wide ? "wide" : ""}`} aria-labelledby={labelledBy}>{children}</main>
+    </>
   );
 }
 
-/** The admin site (ADMIN_HOST): only the admin screens, no member navigation and no feedback button. */
+/** The admin site (ADMIN_HOST): only the admin screens, no member navigation. */
 export function AdminFrame({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
   const nav = useNavigate();
   const doSignOut = async () => { await signOut(); nav("/login", { replace: true }); };
   return (
-    <div className="hx hx-adminhost">
-      <div className="hx-admin-window">
-        <header className="hx-admin-bar">
-          <span className="hx-brand"><i aria-hidden />Get Me Deployed admin</span>
+    <>
+      <header className="top">
+        <span className="brand"><i aria-hidden />Get Me Deployed admin</span>
+        <div className="hx-row">
           <span className="hx-hint">{user?.email}</span>
-          {user && <button type="button" className="hx-press hx-pill quiet small" onClick={doSignOut}>Sign out</button>}
-        </header>
-        {children}
-      </div>
-    </div>
+          {user && <button type="button" className="hx-pill quiet small" onClick={doSignOut}>Sign out</button>}
+        </div>
+      </header>
+      <main id="main" tabIndex={-1} className="hx-main wide">{children}</main>
+    </>
   );
 }
 
 /* ---------- Dialog for destructive or money actions ---------- */
 
+/** Keeps focus on the dialog, closes it with Escape and gives focus back when it closes. */
+export function Dialog({ labelledBy, onClose, wide = false, children }: { labelledBy: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close.current();
+      if (e.key !== "Tab" || !ref.current) return;
+      const items = [...ref.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), textarea, select, summary")];
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); before?.focus(); };
+  }, []);
+  return (
+    <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={ref} tabIndex={-1} className={`hx-dialog ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>{children}</div>
+    </div>
+  );
+}
+
 export function ConfirmDialog({ title, body, confirmLabel, danger = false, busy = false, onConfirm, onCancel }: {
   title: string; body: ReactNode; confirmLabel: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
 }) {
   return (
-    <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
-      <div className="hx-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-        <h2 id="confirm-title" className="hx-h2">{title}</h2>
-        <div className="hx-sub">{body}</div>
-        <div className="hx-row" style={{ justifyContent: "flex-end" }}>
-          <button type="button" className="hx-press hx-pill quiet small" onClick={onCancel} disabled={busy}>Keep it</button>
-          <button type="button" className={`hx-press hx-pill small ${danger ? "danger" : ""}`} onClick={onConfirm} disabled={busy}>
-            {busy ? <span className="hx-spin" aria-hidden /> : null} {confirmLabel}
-          </button>
-        </div>
+    <Dialog labelledBy="confirm-title" onClose={() => { if (!busy) onCancel(); }}>
+      <h2 id="confirm-title">{title}</h2>
+      <div className="hx-sub">{body}</div>
+      <div className="hx-row end">
+        <button type="button" className="hx-pill quiet small" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className={`hx-pill small ${danger ? "danger" : ""}`} onClick={onConfirm} disabled={busy}>
+          {busy ? <span className="hx-spin" aria-hidden /> : null} {confirmLabel}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -216,4 +176,14 @@ export function Loading({ label = "Loading" }: { label?: string }) {
 
 export function ErrorLine({ msg }: { msg: string }) {
   return msg ? <p className="hx-error" role="alert">{msg}</p> : null;
+}
+
+/** One "show more" line. `hint` says what is inside, so people need not open it to know. */
+export function More({ title, hint, open, id, t, children }: { title: string; hint?: ReactNode; open?: boolean; id?: string; t?: string; children: ReactNode }) {
+  return (
+    <details className="more" id={id} open={open}>
+      <summary onClick={() => { if (t) usage("click", t); }}><span>{title}{hint ? <small>{hint}</small> : null}</span></summary>
+      <div className="body">{children}</div>
+    </details>
+  );
 }

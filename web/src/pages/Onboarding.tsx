@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorText, MOBILE_CONSENT_TEXT, mobileKey, type IntakeView, type Option, type Preview, type Question, type ResumeGuess } from "../api";
 import { useAccount } from "../account";
-import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
+import { AppFrame, ErrorLine, Loading, More, useApp } from "../components/app";
 import Pet from "../design/Pet";
 
 type Stage = "resume" | "chat" | "summary" | "preview";
@@ -22,7 +22,7 @@ export default function Onboarding() {
   const [params] = useSearchParams();
   const review = params.get("review") === "1";
   const { account, refresh } = useAccount();
-  const { say, toast } = useApp();
+  const { toast } = useApp();
   const [view, setView] = useState<IntakeView | null>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // key of an answer being changed
@@ -72,11 +72,8 @@ export default function Onboarding() {
         const list = missing.length ? missing : (view?.questions.find((q) => q.key === "roles")?.value as string[] | undefined) ?? [];
         if (list[0]) {
           setNiche(list[0]);
-          const r = await api.requestNiche(list[0]).catch(() => null);
-          if (r) say("think", r.message);
+          await api.requestNiche(list[0]).catch(() => null);
         }
-      } else {
-        say("cheer", `I found ${p.count} open ${p.count === 1 ? "job" : "jobs"} that fit. Let's keep watching.`);
       }
     } catch (e) { setError(errorText(e)); }
   };
@@ -103,10 +100,7 @@ export default function Onboarding() {
         toast("Saved");
         return;
       }
-      if (r.complete || v.complete) {
-        say("happy", "Thank you. Now let's check the summary together.");
-        setStage("summary");
-      } else say("think");
+      if (r.complete || v.complete) setStage("summary");
     } catch (e) {
       setError(errorText(e));
     } finally { setBusy(false); }
@@ -126,98 +120,104 @@ export default function Onboarding() {
     setError("");
   };
 
-  if (!account || (!view && !error)) return <AppFrame variant="wide"><Loading label="Getting your questions ready" /></AppFrame>;
+  if (!account || (!view && !error)) return <AppFrame><Loading label="Getting your questions ready" /></AppFrame>;
 
   const progress = view?.progress ?? { answered: 0, total: 0 };
   const n = Math.min(progress.answered + 1, Math.max(progress.total, 1));
 
+  const saved = !!account.profile.mobileNumber;
+
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main onb" id="main" aria-labelledby="onb-title">
-        <header>
-          <h1 id="onb-title" className="hx-h1">{stage === "resume" ? "Start with your resume" : stage === "summary" ? "Check your details" : stage === "preview" ? "Your first look" : "A few quick questions"}</h1>
-          {stage === "chat" && progress.total > 0 && <span className="hx-badge">Question {n} of {progress.total}</span>}
-        </header>
+    <AppFrame labelledBy="onb-title">
+      <div className="page-head">
+        <h1 id="onb-title">{stage === "resume" ? "Start with your resume" : stage === "summary" ? "Check your details" : stage === "preview" ? "Your first look" : "A few quick questions"}</h1>
+        {stage === "chat" && progress.total > 0 && <p className="hx-sub">Question {n} of {progress.total}</p>}
         {stage === "chat" && progress.total > 0 && (
-          <div className="hx-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.answered}><span style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></div>
+          <div className="hx-bar" role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.answered}><span style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></div>
         )}
+      </div>
 
-        {stage === "resume" && <ResumeStep guess={guess} setGuess={setGuess} onDone={async () => { await refresh(); const v = await load(); setStage(v.complete ? "summary" : "chat"); }} />}
+      {stage === "resume" && <ResumeStep guess={guess} setGuess={setGuess} onDone={async () => { await refresh(); const v = await load(); setStage(v.complete ? "summary" : "chat"); }} />}
 
-        {stage === "chat" && current && (
-          <section className="hx-chat" aria-live="polite">
-            {transcript.map((q) => (
-              <div key={q.key} className="hx-stack" style={{ gap: 8 }}>
-                <div className="hx-speaker"><div className="hx-bubble bot">{q.prompt}</div></div>
-                <div className="hx-bubble me">{show(q, q.value)}</div>
-              </div>
-            ))}
-            <QuestionInput key={current.key} q={current} busy={busy} onAnswer={(v) => finishAnswer(current.key, v)} onBack={editing ? undefined : goBack} canBack={!!view && view.questions.findIndex((q) => q.key === current.key) > 0} onCancelEdit={editing ? () => { setEditing(null); setStage(backTo ?? "summary"); setBackTo(null); } : undefined} />
-            <ErrorLine msg={error} />
-          </section>
-        )}
-
-        {stage === "summary" && (
-          <section className="hx-stack" aria-label="Your answers">
-            <div className="hx-speaker"><Pet inline mood="cheer" /><div className="hx-bubble bot">Here is what I have. Edit anything that is wrong.</div></div>
-            <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
-              {summary.map((s) => {
-                const q = view?.questions.find((x) => x.key === s.key);
-                return (
-                  <div key={s.key}>
-                    <span>{s.label}</span>
-                    <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                      {q ? show(q, s.value) : String(s.value)}
-                      <button type="button" className="hx-press hx-link" onClick={() => editFromSummary(s.key)} aria-label={`Edit ${s.label}`}>Edit</button>
-                    </span>
-                  </div>
-                );
-              })}
-              {!summary.length && <div><span>Loading</span><span /></div>}
-            </div>
-            <ErrorLine msg={error} />
-            <MobileStep saved={account?.profile.mobileNumber ?? null} onSaved={refresh} />
-            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <button type="button" className="hx-press hx-pill" onClick={() => setStage("preview")} disabled={!view?.complete || !account?.profile.mobileNumber}>Looks right</button>
-              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/jobs")}>Skip to my jobs</button>
-            </div>
-          </section>
-        )}
-
-        {stage === "preview" && (
-          <section className="hx-stack">
-            {!preview && <Loading label="Looking at open jobs" />}
-            {preview && preview.covered && (
-              <div className="hx-notice ok">
-                <b>{preview.count} open {preview.count === 1 ? "job" : "jobs"} fit this profile right now</b>
-                {preview.strong > 0 && <>, {preview.strong} of them scored 7 or more</>}. Turn on alerts with a plan, or look at them first.
-              </div>
-            )}
-            {preview && !preview.covered && (
-              <div className="hx-notice warn">
-                <b>{niche ? `${niche} is a new niche for us.` : "This is a new niche for us."}</b> We are working to add it within 24 hours.
-                We will email you when it is added. You can still carry on.
-              </div>
-            )}
-            {preview && preview.examples.length > 0 && (
-              <div className="hx-found">
-                {preview.examples.map((ex, i) => (
-                  // The index keeps keys unique: two real postings can share a title and company.
-                  <div key={`${i}-${ex.title}-${ex.company}`} className="hx-card plain">
-                    <p className="hx-company">{ex.company}</p>
-                    <b className="hx-h2">{ex.title}</b>
-                    <p className="hx-sub">{ex.location ? `${ex.location} · ` : ""}{ex.score}/10 match</p>
+      {stage === "chat" && current && (
+        <section className="talk" aria-live="polite">
+          <QuestionInput key={current.key} q={current} busy={busy} onAnswer={(v) => finishAnswer(current.key, v)} onBack={editing ? undefined : goBack} canBack={!!view && view.questions.findIndex((q) => q.key === current.key) > 0} onCancelEdit={editing ? () => { setEditing(null); setStage(backTo ?? "summary"); setBackTo(null); } : undefined} />
+          <ErrorLine msg={error} />
+          {transcript.length > 0 && (
+            <More title="Your earlier answers" hint={`${transcript.length} answered`} t="onboarding-history">
+              <div className="talk">
+                {transcript.map((q) => (
+                  <div key={q.key} className="talk">
+                    <div className="hx-bubble bot">{q.prompt}</div>
+                    <div className="hx-bubble me">{show(q, q.value)}</div>
                   </div>
                 ))}
               </div>
-            )}
-            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <button type="button" className="hx-press hx-pill" onClick={() => nav("/jobs")}>Go to my jobs</button>
-              <button type="button" className="hx-press hx-pill quiet" onClick={() => nav("/plans")}>Choose a plan</button>
-            </div>
-          </section>
-        )}
-      </main>
+            </More>
+          )}
+        </section>
+      )}
+
+      {stage === "summary" && (
+        <section className="hx-stack" aria-label="Your answers">
+          <p>Here is what I have. Change anything that is wrong.</p>
+          <div className="hx-dl">
+            {summary.map((s) => {
+              const q = view?.questions.find((x) => x.key === s.key);
+              return (
+                <div key={s.key}>
+                  <span>{s.label}</span>
+                  <span>
+                    {q ? show(q, s.value) : String(s.value)}{" "}
+                    <button type="button" className="hx-link" onClick={() => editFromSummary(s.key)} aria-label={`Change ${s.label}`} data-t="onboarding-edit">Change</button>
+                  </span>
+                </div>
+              );
+            })}
+            {!summary.length && <div><span>Loading</span><span /></div>}
+          </div>
+          <ErrorLine msg={error} />
+          <MobileStep saved={account.profile.mobileNumber ?? null} onSaved={refresh} />
+          <div className="hx-row">
+            <button type="button" className={`hx-pill ${saved ? "" : "quiet"}`} onClick={() => setStage("preview")} disabled={!view?.complete || !saved} data-t="onboarding-confirm">Looks right</button>
+            <button type="button" className="hx-link" onClick={() => nav("/jobs")} data-t="onboarding-skip">Skip to my jobs</button>
+          </div>
+        </section>
+      )}
+
+      {stage === "preview" && (
+        <section className="hx-stack">
+          {!preview && <Loading label="Looking at open jobs" />}
+          {preview && preview.covered && (
+            <p className="hx-notice ok">
+              <b>{preview.count} open {preview.count === 1 ? "job fits" : "jobs fit"} your profile right now.</b>
+              {preview.strong > 0 && <> {preview.strong} scored 7 or more.</>} Choose a plan to turn alerts on, or look first.
+            </p>
+          )}
+          {preview && !preview.covered && (
+            <p className="hx-notice warn">
+              <b>{niche ? `${niche} is a new niche for us.` : "This is a new niche for us."}</b> We are working to add it within 24 hours.
+              We will email you when it is added. You can still carry on.
+            </p>
+          )}
+          <div className="hx-row">
+            <button type="button" className="hx-pill" onClick={() => nav("/jobs")} data-t="onboarding-jobs">Go to my jobs</button>
+            <button type="button" className="hx-pill quiet" onClick={() => nav("/plans")} data-t="onboarding-plans">Choose a plan</button>
+          </div>
+          {preview && preview.examples.length > 0 && (
+            <ul className="rows">
+              {preview.examples.map((ex, i) => (
+                // The index keeps keys unique: two real postings can share a title and company.
+                <li key={`${i}-${ex.title}-${ex.company}`} className="hx-stack tight" style={{ padding: "16px 0" }}>
+                  <p className="company">{ex.company}</p>
+                  <p>{ex.title}</p>
+                  <p className="hx-sub">{ex.location ? `${ex.location} · ` : ""}Fit {ex.score}/10</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </AppFrame>
   );
 }
@@ -235,15 +235,14 @@ function MobileStep({ saved, onSaved }: { saved: string | null; onSaved: () => P
     catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <section className="hx-card plain hx-stack" aria-labelledby="mob-title" style={{ gap: 12 }}>
-      <h2 id="mob-title" className="hx-h2">Your mobile number</h2>
+    <section className="section" aria-labelledby="mob-title">
+      <h2 id="mob-title">Your mobile number</h2>
       {unchanged ? (
-        <p className="hx-notice ok">Saved: {saved}. You can change it in Profile.</p>
+        <p className="hx-notice ok">Saved: {saved}. You can change it in your profile.</p>
       ) : (
         <>
-          <p className="hx-sub">We need it to finish set-up.</p>
           <label className="hx-field">
-            <span>Mobile number</span>
+            <span>Mobile number (needed to finish)</span>
             <input className="hx-input" type="tel" inputMode="tel" autoComplete="tel" value={value} placeholder="+91 98765 43210" onChange={(e) => setValue(e.target.value)} />
             <span className="hx-hint">Start with + and the country code.</span>
           </label>
@@ -253,7 +252,7 @@ function MobileStep({ saved, onSaved }: { saved: string | null; onSaved: () => P
           </label>
           <ErrorLine msg={error} />
           <div>
-            <button type="button" className={`hx-press hx-pill small ${busy ? "is-busy" : ""}`} onClick={save} disabled={busy || !consent || !value.trim()}>
+            <button type="button" className={`hx-pill ${saved ? "quiet" : ""}`} onClick={save} disabled={busy || !consent || !value.trim()} data-t="onboarding-save-mobile">
               {busy ? <span className="hx-spin" aria-hidden /> : null} Save number
             </button>
           </div>
@@ -267,8 +266,6 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { say } = useApp();
-
   const upload = async (e: FormEvent) => {
     e.preventDefault();
     if (!file) return;
@@ -276,7 +273,6 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
     try {
       const r = await api.uploadResume(file);
       setGuess(r.guess);
-      say("cheer", "Got it. I read your resume. Check what I found.");
     } catch (err) {
       setError(errorText(err));
     } finally { setBusy(false); }
@@ -284,35 +280,34 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
 
   return (
     <section className="hx-stack">
-      <div className="hx-speaker"><Pet inline mood="idle" /><div className="hx-bubble bot">Upload your resume and I will read it for your roles, skills and places. You can skip this and answer questions instead.</div></div>
+      <div className="hx-speaker"><Pet /><div className="hx-bubble bot">Upload your resume and I will read your roles, skills and places. Or skip and answer a few questions.</div></div>
       {!guess && (
         <form onSubmit={upload} className="hx-stack">
-          <p className="hx-hint">Your profile comes first: the other pages open once it is set up. It takes about two minutes.</p>
           <label className="hx-field">
             <span>Resume (PDF, DOCX or TXT, up to 5 MB)</span>
             <input className="hx-input hx-file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(""); }} />
           </label>
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={!file || busy}>
+          <div className="hx-row">
+            <button type="submit" className="hx-pill" disabled={!file || busy} data-t="onboarding-upload">
               {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Reading" : "Upload and read"}
             </button>
-            <button type="button" className="hx-press hx-pill quiet" onClick={() => void onDone()}>Skip for now</button>
+            <button type="button" className="hx-pill quiet" onClick={() => void onDone()} data-t="onboarding-skip-resume">Skip for now</button>
           </div>
-          {!file && <p className="hx-hint">Choose a file to enable Upload and read, or skip for now and answer questions instead.</p>}
+          <p className="hx-hint">Your profile comes first: the other pages open once it is set up. About two minutes.</p>
           <ErrorLine msg={error} />
         </form>
       )}
       {guess && (
         <div className="hx-stack">
-          <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
+          <div className="hx-dl">
             <div><span>Roles</span><span>{guess.roles.join(", ") || "Not found"}</span></div>
             <div><span>Skills</span><span>{guess.skills.slice(0, 8).join(", ") || "Not found"}{guess.skills.length > 8 ? ` and ${guess.skills.length - 8} more` : ""}</span></div>
             <div><span>Places</span><span>{guess.locations.join(", ") || "Not found"}</span></div>
             <div><span>Experience</span><span>{guess.experienceYears !== null ? `${guess.experienceYears} years` : "Not found"}</span></div>
           </div>
-          <p className="hx-hint">These are a starting point. Each one is asked again next, so you can confirm or change it.</p>
-          <div><button type="button" className="hx-press hx-pill" onClick={() => void onDone()}>Continue</button></div>
+          <p className="hx-hint">A starting point. Each one is asked next, so you can confirm or change it.</p>
+          <div><button type="button" className="hx-pill" onClick={() => void onDone()} data-t="onboarding-continue">Continue</button></div>
         </div>
       )}
     </section>
@@ -336,10 +331,9 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
 
   const header = (
     <div className="hx-speaker">
-      <Pet inline mood="think" />
+      <Pet />
       <div className="hx-bubble bot">
-        {q.contradiction && <span className="hx-badge" style={{ marginBottom: 6, display: "inline-block" }}>A quick check</span>}
-        {q.contradiction && <br />}
+        {q.contradiction && <b>A quick check. </b>}
         {q.prompt}
         {askPrefill && <><br /><br />{q.prefilledText}</>}
       </div>
@@ -347,57 +341,57 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
   );
 
   const controls = (
-    <div className="hx-stack" style={{ gap: 10 }}>
+    <div className="hx-stack">
       {askPrefill && (
         <div className="hx-chips">
-          <button type="button" className="hx-press hx-chip big" aria-pressed="false" disabled={busy} onClick={() => submit(q.value)}>Yes, that is right</button>
-          <button type="button" className="hx-press hx-chip big" aria-pressed="false" disabled={busy} onClick={() => setChooseOwn(true)}>No, let me choose</button>
+          <button type="button" className="hx-chip" aria-pressed="false" disabled={busy} onClick={() => submit(q.value)}>Yes, that is right</button>
+          <button type="button" className="hx-chip" aria-pressed="false" disabled={busy} onClick={() => setChooseOwn(true)}>No, let me choose</button>
         </div>
       )}
       {!askPrefill && q.kind === "single" && q.options && (
         <div className="hx-chips" role="group" aria-label={q.prompt}>
           {q.options.map((o) => (
-            <button key={o.value} type="button" className="hx-press hx-chip big" aria-pressed={q.value === o.value} disabled={busy} onClick={() => submit(o.value)}>{o.label}</button>
+            <button key={o.value} type="button" className="hx-chip" aria-pressed={q.value === o.value} disabled={busy} onClick={() => submit(o.value)}>{o.label}</button>
           ))}
         </div>
       )}
       {!askPrefill && q.kind === "bool" && (
         <div className="hx-chips">
-          <button type="button" className="hx-press hx-chip big" aria-pressed={q.value === true} disabled={busy} onClick={() => submit(true)}>Yes</button>
-          <button type="button" className="hx-press hx-chip big" aria-pressed={q.value === false} disabled={busy} onClick={() => submit(false)}>No</button>
+          <button type="button" className="hx-chip" aria-pressed={q.value === true} disabled={busy} onClick={() => submit(true)}>Yes</button>
+          <button type="button" className="hx-chip" aria-pressed={q.value === false} disabled={busy} onClick={() => submit(false)}>No</button>
         </div>
       )}
       {!askPrefill && q.kind === "number" && (
-        <form className="hx-row" style={{ justifyContent: "flex-start" }} onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(n); }}>
-          <label className="hx-field" style={{ width: 160 }}>
+        <form className="hx-stack" onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(n); }}>
+          <label className="hx-field" style={{ maxWidth: 240 }}>
             <span className="sr">Answer</span>
             <input className="hx-input" type="number" inputMode="decimal" min={0} max={q.max ?? 50} step={q.key === "expected_salary" ? 1 : 0.5}
               value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-describedby="num-hint" />
           </label>
-          <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={busy}>{busy ? <span className="hx-spin" aria-hidden /> : null} Save</button>
-          <span id="num-hint" className="hx-hint" style={{ width: "100%" }}>{q.key === "expected_salary" ? "A yearly amount, numbers only. Enter 0 for no preference." : `Between 0 and ${q.max ?? 50}.`}</span>
+          <span id="num-hint" className="hx-hint">{q.key === "expected_salary" ? "A yearly amount, numbers only. Enter 0 for no preference." : `Between 0 and ${q.max ?? 50}.`}</span>
+          <div><button type="submit" className="hx-pill" disabled={busy} data-t="onboarding-answer">{busy ? <span className="hx-spin" aria-hidden /> : null} Save</button></div>
         </form>
       )}
       {!askPrefill && q.kind === "multi" && q.options && (
-        <div className="hx-stack" style={{ gap: 10 }}>
+        <div className="hx-stack">
           <input className="hx-input" placeholder="Search or type your own" aria-label="Search the list" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <div className="hx-chips" role="group" aria-label={q.prompt} style={{ maxHeight: 260, overflowY: "auto" }}>
+          <div className="hx-chips scroll" role="group" aria-label={q.prompt}>
             {q.options
               .filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
               .slice(0, 250)
               .map((o) => (
-                <button key={o.value} type="button" className="hx-press hx-chip" aria-pressed={picked.includes(o.value)} disabled={busy}
+                <button key={o.value} type="button" className="hx-chip" aria-pressed={picked.includes(o.value)} disabled={busy}
                   onClick={() => setPicked((p) => (p.includes(o.value) ? p.filter((x) => x !== o.value) : p.length >= (q.max ?? 10) ? p : [...p, o.value]))}>{o.label}</button>
               ))}
           </div>
           {q.key !== "work_countries" && (
-            <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-              <input className="hx-input" style={{ maxWidth: 280 }} placeholder="Not in the list? Type it, then press Enter" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}
+            <div>
+              <input className="hx-input" placeholder="Not in the list? Type it, press Enter" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const c = custom.trim(); if (c && !picked.includes(c)) setPicked([...picked, c].slice(0, q.max ?? 10)); setCustom(""); } }} />
             </div>
           )}
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <button type="button" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={busy || (picked.length === 0 && q.key !== "locations")}
+          <div className="hx-row">
+            <button type="button" data-t="onboarding-answer" className="hx-pill" disabled={busy || (picked.length === 0 && q.key !== "locations")}
               onClick={() => { const c = custom.trim(); const list = c && !picked.includes(c) ? [...picked, c] : picked; submit(list.slice(0, q.max ?? 10)); }}>
               {busy ? <span className="hx-spin" aria-hidden /> : null} Save {picked.length ? `(${picked.length})` : ""}
             </button>
@@ -406,14 +400,14 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
         </div>
       )}
       {!askPrefill && q.kind === "multi" && !q.options && <p className="hx-error">This question has no choices. Refresh the page.</p>}
-      <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-        {onBack && canBack && <button type="button" className="hx-press hx-pill quiet small" onClick={onBack} disabled={busy}>Back</button>}
-        {onCancelEdit && <button type="button" className="hx-press hx-pill quiet small" onClick={onCancelEdit} disabled={busy}>Cancel edit</button>}
+      <div className="hx-row">
+        {onBack && canBack && <button type="button" className="hx-pill quiet small" onClick={onBack} disabled={busy}>Back</button>}
+        {onCancelEdit && <button type="button" className="hx-pill quiet small" onClick={onCancelEdit} disabled={busy}>Cancel edit</button>}
       </div>
       <p className="sr" role="status">{editingNow ? "Editing an earlier answer" : ""}</p>
       <ErrorLine msg={localErr} />
     </div>
   );
 
-  return <div className="hx-stack" style={{ gap: 14 }}>{header}{controls}</div>;
+  return <div className="hx-stack">{header}{controls}</div>;
 }

@@ -5,7 +5,8 @@ import { useAccount } from "../account";
 import { AdminFrame, AppFrame, ConfirmDialog, ErrorLine, Loading, useApp } from "../components/app";
 import { AdminPayments } from "./admin/AdminPayments";
 import { AdminLicences } from "./admin/AdminLicences";
-import { AdminAnalytics, AdminAudit, AdminErrors, AdminFeedback } from "./admin/AdminInsights";
+import { AdminAudit, AdminErrors, AdminFeedback } from "./admin/AdminInsights";
+import { AdminAnalytics } from "./admin/AdminAnalytics";
 
 type Status = "open" | "added" | "all";
 type Tab = "overview" | "users" | "payments" | "licences" | "feedback" | "analytics" | "errors" | "audit" | "supply";
@@ -27,11 +28,11 @@ export default function Admin() {
   const go = (t: Tab) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
   const body = (
-    <main className="hx-main" aria-labelledby="adm-title">
-      <header><h1 id="adm-title" className="hx-h1">Admin</h1></header>
-      <div className="hx-seg wrap" role="tablist" aria-label="Admin sections">
+    <>
+      <h1 id="adm-title">Admin</h1>
+      <div className="hx-tabs" role="tablist" aria-label="Admin sections">
         {TABS.map(([t, label]) => (
-          <button key={t} type="button" role="tab" className="hx-press" aria-selected={tab === t} aria-pressed={tab === t} onClick={() => go(t)}>{label}</button>
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => go(t)}>{label}</button>
         ))}
       </div>
       {tab === "overview" && <Overview />}
@@ -43,10 +44,10 @@ export default function Admin() {
       {tab === "errors" && <AdminErrors />}
       {tab === "audit" && <AdminAudit />}
       {tab === "supply" && <Supply />}
-    </main>
+    </>
   );
 
-  return config?.site?.onAdminHost ? <AdminFrame>{body}</AdminFrame> : <AppFrame variant="wide">{body}</AppFrame>;
+  return config?.site?.onAdminHost ? <AdminFrame>{body}</AdminFrame> : <AppFrame wide labelledBy="adm-title">{body}</AppFrame>;
 }
 
 /** Every signed-up person, with their mobile number (shown to the owner only). */
@@ -95,7 +96,7 @@ function Overview() {
   ] : [];
   if (!overview && !error) return <Loading label="Loading the admin overview" />;
   return (
-    <div className="hx-stack" style={{ gap: 22 }}>
+    <div className="hx-stack">
       <ErrorLine msg={error} />
       {overview && (
         <section className="hx-stack" aria-labelledby="ov-title">
@@ -107,7 +108,7 @@ function Overview() {
         </section>
       )}
       {ai && (
-        <section className="hx-card plain hx-stack" aria-labelledby="ai-title" style={{ gap: 8 }}>
+        <section className="hx-stack" aria-labelledby="ai-title">
           <h2 id="ai-title" className="hx-h2">AI spend this month ({ai.month})</h2>
           <p className="hx-sub">{rupees(ai.spentRs * 100)} of a {rupees(ai.ceilingRs * 100)} ceiling. {ai.activeCreditUsers} people hold credits. {ai.paused ? "AI is paused for this month." : "AI is running."}</p>
         </section>
@@ -153,20 +154,20 @@ function Supply() {
   };
 
   return (
-    <div className="hx-stack" style={{ gap: 22 }}>
+    <div className="hx-stack">
       <ErrorLine msg={error} />
       <section className="hx-stack" aria-labelledby="niche-title">
-        <div className="hx-row">
+        <div className="hx-row between">
           <h2 id="niche-title" className="hx-h2">Niche requests</h2>
-          <div className="hx-seg" role="group" aria-label="Filter requests" style={{ margin: 0, maxWidth: 300 }}>
+          <div className="hx-chips" role="group" aria-label="Filter requests">
             {(["open", "added", "all"] as Status[]).map((s) => (
-              <button key={s} type="button" className="hx-press" aria-pressed={status === s} onClick={() => setStatus(s)}>{s === "open" ? "Open" : s === "added" ? "Added" : "All"}</button>
+              <button key={s} type="button" className="hx-chip" aria-pressed={status === s} onClick={() => setStatus(s)}>{s === "open" ? "Open" : s === "added" ? "Added" : "All"}</button>
             ))}
           </div>
         </div>
         {niches && !niches.mailConfigured && <p className="hx-notice warn">Mail is off, so no email goes to the founder or to the person. Tell them yourself when you mark a niche added.</p>}
         {niches && (
-          <div className="hx-card plain hx-stack" style={{ gap: 0, padding: "4px 16px" }}>
+          <div>
             {niches.requests.length === 0 && <p className="hx-sub" style={{ padding: "14px 0" }}>No requests here.</p>}
             {niches.requests.map((r) => (
               <div key={r.id} className="hx-switch" style={{ alignItems: "center" }}>
@@ -175,8 +176,8 @@ function Supply() {
                   <span className="hx-hint">{(r.countries ?? []).join(", ")} &middot; {r.name} ({r.email}) &middot; {fmtDate(r.createdAt)}{r.status === "added" ? ` · added ${fmtDate(r.addedAt)}` : ""}</span>
                 </div>
                 {r.status === "open" ? (
-                  <button type="button" className="hx-press hx-pill small" onClick={() => setMarkId(r.id)} disabled={busy !== null}>Mark added</button>
-                ) : <span className="hx-badge">Added</span>}
+                  <button type="button" className="hx-pill small" onClick={() => setMarkId(r.id)} disabled={busy !== null}>Mark added</button>
+                ) : <span className="hx-hint">Added</span>}
               </div>
             ))}
           </div>
@@ -186,14 +187,14 @@ function Supply() {
       {sources && (
         <section className="hx-stack" aria-labelledby="src-title">
           <h2 id="src-title" className="hx-h2">Job sources ({sources.sources.length})</h2>
-          <form onSubmit={addSource} className="hx-row" style={{ justifyContent: "flex-start", alignItems: "flex-end" }}>
-            <label className="hx-field" style={{ width: 150 }}><span>Kind</span>
+          <form onSubmit={addSource} className="hx-row">
+            <label className="hx-field"><span>Kind</span>
               <select className="hx-input" value={src.kind} onChange={(e) => setSrc({ ...src, kind: e.target.value })} required>
                 <option value="">Choose</option>{sources.kinds.map((k) => <option key={k} value={k}>{k}</option>)}
               </select></label>
-            <label className="hx-field" style={{ width: 180 }}><span>Board token</span><input className="hx-input" value={src.token} onChange={(e) => setSrc({ ...src, token: e.target.value })} required /></label>
-            <label className="hx-field" style={{ width: 180 }}><span>Company</span><input className="hx-input" value={src.company} onChange={(e) => setSrc({ ...src, company: e.target.value })} /></label>
-            <button type="submit" className="hx-press hx-pill small" disabled={busy !== null || !src.kind || !src.token}>Add source</button>
+            <label className="hx-field"><span>Board token</span><input className="hx-input" value={src.token} onChange={(e) => setSrc({ ...src, token: e.target.value })} required /></label>
+            <label className="hx-field"><span>Company</span><input className="hx-input" value={src.company} onChange={(e) => setSrc({ ...src, company: e.target.value })} /></label>
+            <button type="submit" className="hx-pill small" disabled={busy !== null || !src.kind || !src.token}>Add source</button>
           </form>
           <div className="hx-scroll">
             <table className="hx-table">
@@ -202,7 +203,7 @@ function Supply() {
                 {sources.sources.map((s) => (
                   <tr key={s.id}>
                     <td>{s.company}</td><td>{s.kind}</td><td>{s.token}</td><td className="num">{s.jobs}</td><td className="num">{s.failCount ?? 0}</td>
-                    <td><button type="button" className="hx-press hx-pill quiet small" disabled={busy === s.id} onClick={() => toggle(s.id, !s.enabled)}>{s.enabled ? "Turn off" : "Turn on"}</button></td>
+                    <td><button type="button" className="hx-pill quiet small" disabled={busy === s.id} onClick={() => toggle(s.id, !s.enabled)}>{s.enabled ? "Turn off" : "Turn on"}</button></td>
                   </tr>
                 ))}
               </tbody>

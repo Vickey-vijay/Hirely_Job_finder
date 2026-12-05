@@ -121,19 +121,19 @@ export function AdminPayments() {
   const typeOk = (want: string) => typed.trim().toLowerCase() === want.toLowerCase();
 
   return (
-    <div className="hx-stack" style={{ gap: 22 }}>
+    <div className="hx-stack">
       <section className="hx-stack" aria-labelledby="grant-title">
         <h2 id="grant-title" className="hx-h2">Grant access by hand</h2>
         <p className="hx-sub">Only after the money is in your bank or UPI app. Record the 12-digit UPI reference. Cash is not an option. Free grants are for named testers and launch reviewers.</p>
         <ErrorLine msg={error} />
         {result && <p className="hx-notice ok" role="status">{result}</p>}
 
-        <form onSubmit={review} className="hx-card plain hx-stack" style={{ gap: 14 }}>
+        <form onSubmit={review} className="hx-stack">
           <div className="hx-grid2">
-            <label className="hx-field full" style={{ gridColumn: "1 / -1" }}><span>Account email</span>
-              <div className="hx-row" style={{ flexWrap: "nowrap" }}>
+            <label className="hx-field full"><span>Account email</span>
+              <div className="hx-row">
                 <input className="hx-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="off" />
-                <button type="button" className="hx-press hx-pill quiet small" onClick={find} disabled={busy}>Look up</button>
+                <button type="button" className="hx-pill quiet small" onClick={find} disabled={busy}>Look up</button>
               </div>
             </label>
             <label className="hx-field"><span>Product</span>
@@ -156,14 +156,14 @@ export function AdminPayments() {
               <input className="hx-input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>
           </div>
           <p className="hx-hint">Days apply from the current end date, if the account already has a plan. A grant never shortens a paid plan. Amount is {rupees(paise)}.</p>
-          <div><button type="submit" className="hx-press hx-pill" disabled={busy || !target || !amountOk}>Review and confirm</button></div>
+          <div><button type="submit" className="hx-pill" disabled={busy || !target || !amountOk}>Review and confirm</button></div>
         </form>
       </section>
 
       {pending && (
         <ConfirmDialog
           title="Confirm this grant"
-          body={<div className="hx-stack" style={{ gap: 10 }}>
+          body={<div className="hx-stack">
             <p>Email: <b>{target}</b></p>
             <p>Product: <b>{product === "pack" ? "AI credit pack" : `${product === "basic" ? "Basic" : "Plus"}, ${days} days`}</b></p>
             <p>Amount: <b>{rupees(paise)}</b> by {method === "free" ? "free grant" : method.toUpperCase()}{reference ? `, reference ${normRef(reference)}` : ""}</p>
@@ -198,9 +198,9 @@ export function AdminPayments() {
                     <td className="num">{rupees(row.amountPaise)}</td><td>{row.reference ?? "-"}</td>
                     <td>
                       {row.kind === "grant" && (
-                        <div className="hx-row" style={{ justifyContent: "flex-start", gap: 6 }}>
-                          <button type="button" className="hx-press hx-pill quiet small" onClick={() => { setAction({ kind: "revoke", row }); setActionText({ reason: "", reference: "", note: "", typed: "", sameAccount: false }); }}>Revoke</button>
-                          <button type="button" className="hx-press hx-pill quiet small" onClick={() => { setAction({ kind: "refund", row }); setActionText({ reason: "", reference: "", note: "", typed: "", sameAccount: false }); }}>Refund</button>
+                        <div className="hx-row">
+                          <button type="button" className="hx-pill quiet small" onClick={() => { setAction({ kind: "revoke", row }); setActionText({ reason: "", reference: "", note: "", typed: "", sameAccount: false }); }}>Revoke</button>
+                          <button type="button" className="hx-pill quiet small" onClick={() => { setAction({ kind: "refund", row }); setActionText({ reason: "", reference: "", note: "", typed: "", sameAccount: false }); }}>Refund</button>
                         </div>
                       )}
                     </td>
@@ -234,9 +234,9 @@ export function AdminPayments() {
             <label className="hx-field"><span>Type the account email to confirm</span>
               <input className="hx-input" value={actionText.typed} onChange={(e) => setActionText({ ...actionText, typed: e.target.value })} autoComplete="off" spellCheck={false} /></label>
             <ErrorLine msg={error} />
-            <div className="hx-row" style={{ justifyContent: "flex-end" }}>
-              <button type="button" className="hx-press hx-pill quiet small" onClick={() => setAction(null)} disabled={busy}>Keep it</button>
-              <button type="button" className={`hx-press hx-pill small ${action.kind === "revoke" ? "danger" : ""}`} disabled={busy || actionText.typed.trim().toLowerCase() !== lookup.user.email.toLowerCase()
+            <div className="hx-row end">
+              <button type="button" className="hx-pill quiet small" onClick={() => setAction(null)} disabled={busy}>Keep it</button>
+              <button type="button" className={`hx-pill small ${action.kind === "revoke" ? "danger" : ""}`} disabled={busy || actionText.typed.trim().toLowerCase() !== lookup.user.email.toLowerCase()
                 || (action.kind === "revoke" ? actionText.reason.trim().length < 3 : !actionText.sameAccount || normRef(actionText.reference).length < 6)}
                 onClick={runAction}>
                 {busy ? <span className="hx-spin" aria-hidden /> : null} {action.kind === "revoke" ? "Revoke access" : "Record refund"}
@@ -247,9 +247,9 @@ export function AdminPayments() {
       )}
 
       <section className="hx-stack" aria-labelledby="sum-title">
-        <div className="hx-row">
+        <div className="hx-row between">
           <h2 id="sum-title" className="hx-h2">Monthly totals (IST)</h2>
-          <a className="hx-press hx-pill quiet small" href={api.admin.ledgerCsvUrl} download>Download ledger CSV</a>
+          <a className="hx-pill quiet small" href={api.admin.ledgerCsvUrl} download>Download ledger CSV</a>
         </div>
         <p className="hx-hint">Totals only. Reconcile each month against your bank statement. {summary?.note ?? ""}</p>
         {summary && (

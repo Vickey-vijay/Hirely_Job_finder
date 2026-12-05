@@ -3,19 +3,17 @@ import { Link } from "react-router-dom";
 import { api, errorText, type ChatMessage } from "../api";
 import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
+import { supportAddress } from "../components/public";
 import Pet from "../design/Pet";
 
 type Mode = "resume" | "interview";
 const MAX = 1000;
-const MODES: [Mode, string, string][] = [
-  ["resume", "Build my resume", "Wording, structure and what to add, using only what your resume says."],
-  ["interview", "Interview doubts", "How interviews work and how to prepare for the questions you expect."],
-];
+const MODES: [Mode, string][] = [["resume", "My resume"], ["interview", "Interviews"]];
 
 /** Ask the team. Replies are plain text: no HTML, no links are turned into anchors, nothing is injected. */
 export default function Ask() {
   const { account, config } = useAccount();
-  const { refreshCredits, say } = useApp();
+  const { refreshCredits } = useApp();
   const [mode, setMode] = useState<Mode>("resume");
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
@@ -24,6 +22,7 @@ export default function Ask() {
   const [error, setError] = useState("");
   const [blockedNote, setBlockedNote] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const sentNow = useRef(false);
 
   const load = async (m: Mode) => {
     setError(""); setMessages(null);
@@ -34,12 +33,13 @@ export default function Ask() {
     } catch (e) { setError(errorText(e)); setMessages([]); }
   };
   useEffect(() => { void load(mode); }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages?.length]);
+  // Scroll only after the person sends, so the page does not jump when it opens.
+  useEffect(() => { if (sentNow.current) endRef.current?.scrollIntoView({ block: "end" }); }, [messages?.length, busy]);
 
-  if (!account || !config) return <AppFrame variant="wide"><Loading label="Opening the chat" /></AppFrame>;
+  if (!account || !config) return <AppFrame><Loading label="Opening the chat" /></AppFrame>;
 
   const blocked = !config.ai ? "AI features are not switched on yet." : !account.subscription ? "The team chat is part of Basic and Plus. Choose a plan to start." : "";
-  const support = config.supportEmail;
+  const support = supportAddress(config);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -47,6 +47,7 @@ export default function Ask() {
     if (!msg || busy) return;
     if (msg.length > MAX) { setError(`Keep it under ${MAX} characters.`); return; }
     setBusy(true); setError(""); setBlockedNote("");
+    sentNow.current = true;
     const optimistic: ChatMessage = { role: "user", content: msg, createdAt: new Date().toISOString() };
     setMessages((m) => [...(m ?? []), optimistic]);
     setText("");
@@ -58,7 +59,6 @@ export default function Ask() {
         setBalance((b) => (b === null ? null : Math.max(0, b - r.creditCost)));
         await refreshCredits();
       }
-      say("happy");
     } catch (err) {
       setMessages((m) => (m ?? []).filter((x) => x !== optimistic));
       setText(msg);
@@ -66,62 +66,57 @@ export default function Ask() {
     } finally { setBusy(false); }
   };
 
-  const atLimit = text.length > MAX;
+  const tooLong = text.length > MAX;
 
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main narrow" aria-labelledby="ask-title" style={{ maxWidth: 820 }}>
-        <header>
-          <div>
-            <h1 id="ask-title" className="hx-h1">Ask the team</h1>
-            <p className="hx-sub">Our team assistant. It knows only what your dashboard shows: your profile, your resume and your matches.</p>
-          </div>
-          {balance !== null && <span className="hx-badge">{balance} credits left</span>}
-        </header>
+    <AppFrame labelledBy="ask-title">
+      <div className="page-head">
+        <h1 id="ask-title">Ask the team</h1>
+        <p className="lead">Our assistant knows your profile, resume and matches.</p>
+      </div>
 
-        <div className="hx-seg" role="tablist" aria-label="Chat mode" style={{ margin: 0 }}>
-          {MODES.map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={mode === id} className="hx-press" onClick={() => { setMode(id); setText(""); }}>{label}</button>
-          ))}
+      <div className="hx-tabs" role="tablist" aria-label="What to ask about">
+        {MODES.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => { setMode(id); setText(""); sentNow.current = false; }} data-t={`ask-mode-${id}`}>{label}</button>
+        ))}
+      </div>
+
+      {blocked && <p className="hx-notice warn" role="status">{blocked} {!account.subscription && config.ai && <Link to="/plans" data-t="ask-plans">See plans</Link>}</p>}
+
+      <section className="talk" aria-label="Conversation" aria-live="polite">
+        {messages === null && <Loading label="Loading your conversation" />}
+        {messages && messages.length === 0 && (
+          <div className="hx-speaker"><Pet /><div className="hx-bubble bot">{mode === "resume" ? "Ask me how to word, order or improve your resume." : "Ask me how interviews work and how to prepare."} I will keep it short and honest.</div></div>
+        )}
+        {messages && messages.map((m, i) => (
+          <div key={`${m.createdAt}-${i}`} className={m.role === "user" ? "hx-bubble me" : "hx-bubble bot"}>
+            <span className="sr">{m.role === "user" ? "You: " : "Team: "}</span>{m.content}
+          </div>
+        ))}
+        {busy && <div className="hx-bubble bot">Thinking</div>}
+        <div ref={endRef} />
+      </section>
+
+      {blockedNote && <p className="hx-notice" role="note">{blockedNote}</p>}
+      <ErrorLine msg={error} />
+
+      <form onSubmit={send} className="hx-stack">
+        <label className="hx-field">
+          <span>Your question</span>
+          <textarea className="hx-input hx-textarea" rows={3} maxLength={MAX + 200} value={text} placeholder={mode === "resume" ? "How can I make my first job bullet clearer?" : "What should I expect in a second round?"}
+            onChange={(e) => setText(e.target.value)} disabled={!!blocked || busy}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(e as unknown as FormEvent); }} />
+          {text.length > MAX - 200 && <span className={tooLong ? "hx-error" : "hx-hint"}>{text.length} of {MAX} characters</span>}
+        </label>
+        <div className="hx-row between">
+          <span className="hx-hint">1 credit a message, 2 when the chat is long{balance !== null ? `. ${balance} left` : ""}.</span>
+          <button type="submit" className="hx-pill" disabled={!!blocked || busy || !text.trim() || tooLong} data-t="ask-send">
+            {busy ? <span className="hx-spin" aria-hidden /> : null} Send
+          </button>
         </div>
-        <p className="hx-hint">{MODES.find((m) => m[0] === mode)?.[2]} Each message costs 1 credit, or 2 when the chat is long.</p>
+      </form>
 
-        {blocked && <div className="hx-notice warn" role="status">{blocked} {!account.subscription && config.ai && <Link className="hx-link" to="/plans">See plans</Link>}</div>}
-        {blockedNote && <div className="hx-notice" role="note">{blockedNote}</div>}
-
-        <section className="hx-card plain hx-stack" style={{ gap: 14, minHeight: 300 }} aria-label="Conversation">
-          {messages === null && <Loading label="Loading your conversation" />}
-          {messages && messages.length === 0 && (
-            <div className="hx-speaker"><Pet inline mood="idle" /><div className="hx-bubble bot">Hi. Ask me about your resume or your interview. I will keep it short and honest.</div></div>
-          )}
-          {messages && messages.map((m, i) => (
-            <div key={`${m.createdAt}-${i}`} className={m.role === "user" ? "hx-bubble me" : "hx-bubble bot"} style={m.role === "user" ? { alignSelf: "flex-end" } : undefined}>
-              {m.content}
-            </div>
-          ))}
-          {busy && <div className="hx-speaker"><Pet inline mood="think" /><div className="hx-bubble bot">Thinking</div></div>}
-          <div ref={endRef} />
-        </section>
-
-        <ErrorLine msg={error} />
-
-        <form onSubmit={send} className="hx-stack" style={{ gap: 8 }}>
-          <label className="hx-field">
-            <span className="sr">Your message</span>
-            <textarea className="hx-input hx-textarea" rows={3} maxLength={MAX + 200} value={text} placeholder={mode === "resume" ? "For example: how can I make my first job bullet clearer?" : "For example: what should I expect in a second round?"}
-              onChange={(e) => setText(e.target.value)} disabled={!!blocked || busy}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(e as unknown as FormEvent); }} />
-          </label>
-          <div className="hx-row">
-            <span className={`hx-hint ${atLimit ? "hx-error" : ""}`}>{text.length} of {MAX} characters</span>
-            <button type="submit" className={`hx-press hx-pill ${busy ? "is-busy" : ""}`} disabled={!!blocked || busy || !text.trim() || atLimit}>
-              {busy ? <span className="hx-spin" aria-hidden /> : null} Send (1 to 2 credits)
-            </button>
-          </div>
-        </form>
-
-        <p className="hx-hint">Billing or a refund? Email {support ? <a className="hx-link" href={`mailto:${support}`}>{support}</a> : "our support address"} with your question. The team chat does not change your plan or refund anything.</p>
-      </main>
+      <p className="hx-hint">Billing or a refund? Email <a href={`mailto:${support}`}>{support}</a>. The chat cannot change your plan or refund anything.</p>
     </AppFrame>
   );
 }

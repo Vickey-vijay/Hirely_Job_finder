@@ -6,10 +6,11 @@ import { AuthProvider } from "./auth";
 import { AccountProvider } from "./account";
 import { AppProvider } from "./components/app";
 import { AppBoundary } from "./components/launch";
-import { installErrorReporting } from "./telemetry";
+import { installErrorReporting, installUsage } from "./telemetry";
 import "./design/system.css";
 
 installErrorReporting();
+installUsage();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -3,10 +3,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, errorText, fmtDate, type Profile } from "../api";
 import { useAccount } from "../account";
 import { useAuth } from "../auth";
-import { AppFrame, ConfirmDialog, ErrorLine, useApp } from "../components/app";
-import { browserAsksNoTracking } from "../telemetry";
+import { AppFrame, ConfirmDialog, Dialog, ErrorLine, More, useApp } from "../components/app";
+import { supportAddress } from "../components/public";
+import { browserAsksNoTracking, setUsageConsent } from "../telemetry";
 
-type Dialog = null | "gotjob" | "cancel" | "delete" | "resume";
+type Ask = null | "gotjob" | "cancel" | "delete" | "resume";
 type Theme = "system" | "light" | "dark";
 const THEME_KEY = "hirely-theme";
 
@@ -21,14 +22,14 @@ function applyTheme(t: Theme) {
 
 function Toggle({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="hx-press hx-toggle" onClick={() => onChange(!on)} />
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className="hx-toggle" onClick={() => onChange(!on)} />
   );
 }
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <div className="hx-switch">
-      <div className="txt"><b>{title}</b>{hint && <span className="hx-hint">{hint}</span>}</div>
+      <div className="txt"><span>{title}</span>{hint && <span className="hx-hint">{hint}</span>}</div>
       {children}
     </div>
   );
@@ -38,10 +39,10 @@ export default function Settings() {
   const nav = useNavigate();
   const { user, signOut } = useAuth();
   const { account, config, refresh } = useAccount();
-  const { toast, say } = useApp();
+  const { toast } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [dialog, setDialog] = useState<Ask>(null);
   const [deleteText, setDeleteText] = useState("");
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [limit, setLimit] = useState<number | null>(null);
@@ -83,7 +84,7 @@ export default function Settings() {
       await api.gotJob();
       await refresh();
       setDialog(null);
-      say("happy", "Congratulations. Alerts are off and renewal has stopped.");
+      toast("Congratulations. Alerts are off and renewal has stopped.");
     } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   };
   const lookingAgain = async () => {
@@ -106,173 +107,138 @@ export default function Settings() {
     await signOut();
     nav("/", { replace: true });
   };
-  const doSignOut = async () => { await signOut(); nav("/", { replace: true }); };
+
+  const support = supportAddress(config);
 
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="set-title">
-        <header><h1 id="set-title" className="hx-h1">Settings</h1></header>
-        <ErrorLine msg={error} />
+    <AppFrame labelledBy="set-title">
+      <div className="page-head">
+        <h1 id="set-title">Alerts and settings</h1>
+        <p className="hx-sub">Changes save as soon as you make them.</p>
+      </div>
+      <ErrorLine msg={error} />
 
-        <section className="hx-card plain hx-stack" aria-labelledby="prof-title" style={{ gap: 12 }}>
-          <h2 id="prof-title" className="hx-h2">Profile</h2>
-          <div className="hx-dl">
-            <div><span>Name</span><span>{user.name}</span></div>
-            <div><span>Email</span><span>{user.email}</span></div>
-            <div><span>Roles</span><span>{p.roles.join(", ") || "Not set"}</span></div>
-            <div><span>Mobile</span><span>{p.mobileNumber ?? "Not added"}</span></div>
-            <div><span>Resume</span><span>{p.hasResume ? `${p.resumeFilename ?? "Uploaded"}, ${fmtDate(p.resumeUploadedAt)}` : "No resume"}</span></div>
-          </div>
-          <p className="hx-hint">Your name comes from how you signed in. To change your answers or your mobile number, open the profile editor.</p>
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <Link className="hx-press hx-pill small" to="/welcome?review=1">Edit my answers</Link>
-            {p.hasResume && <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog("resume")}>Delete my resume</button>}
-          </div>
-        </section>
-
-        <section className="hx-card plain" aria-labelledby="alerts-title">
-          <h2 id="alerts-title" className="hx-h2" style={{ marginBottom: 4 }}>Alerts</h2>
-          <Row title="Pause all alerts" hint="Matches still appear on your dashboard.">
-            <Toggle on={p.alertsPaused} label="Pause all alerts" disabled={busy !== null} onChange={(v) => save("paused", { paused: v }, v ? "Alerts paused" : "Alerts on")} />
-          </Row>
-          <Row title="Daily summary email" hint="One email a day at 9 AM in your time zone, only when there is a new match. Change or turn it off any time.">
-            <Toggle on={p.emailDigest} label="Daily summary email" disabled={busy !== null} onChange={(v) => save("digest", { emailDigest: v }, v ? "Summary on" : "Summary off")} />
-          </Row>
-          {config.telegram.enabled && p.telegramConnected && (
+      <section aria-label="Alerts">
+        <Row title="Pause all alerts" hint="Matches still appear in Jobs.">
+          <Toggle on={p.alertsPaused} label="Pause all alerts" disabled={busy !== null} onChange={(v) => save("paused", { paused: v }, v ? "Alerts paused" : "Alerts on")} />
+        </Row>
+        <Row title="Daily email" hint="At 9 AM your time, only when there is a new match.">
+          <Toggle on={p.emailDigest} label="Daily summary email" disabled={busy !== null} onChange={(v) => save("digest", { emailDigest: v }, v ? "Summary on" : "Summary off")} />
+        </Row>
+        {config.telegram.enabled && p.telegramConnected && (
+          <>
             <Row title="Telegram alerts" hint={`Sent by ${config.telegram.botUsername ? "@" + config.telegram.botUsername : "our bot"}.`}>
               <Toggle on={p.telegramAlerts} label="Telegram alerts" disabled={busy !== null} onChange={(v) => save("tgalerts", { telegramAlerts: v }, v ? "Telegram on" : "Telegram off")} />
             </Row>
+            <p><button type="button" className="hx-link" disabled={busy !== null} onClick={disconnectTelegram} data-t="settings-telegram-off">Disconnect Telegram</button></p>
+          </>
+        )}
+      </section>
+
+      {config.telegram.enabled && !p.telegramConnected && (
+        <section className="hx-stack" aria-labelledby="tg-title">
+          <h2 id="tg-title">Get alerts on Telegram</h2>
+          <p className="hx-sub">Open the link, press Start in the bot, then come back here.</p>
+          {!tgLink ? (
+            <div><button type="button" className="hx-pill" disabled={busy !== null} onClick={connectTelegram} data-t="settings-telegram-connect">Connect Telegram</button></div>
+          ) : (
+            <>
+              <div className="hx-row">
+                <a className="hx-pill" href={tgLink.url} target="_blank" rel="noreferrer" data-t="settings-telegram-bot">Open the bot</a>
+                <button type="button" className="hx-pill quiet" onClick={() => void refresh()}>I pressed Start</button>
+              </div>
+              <p className="hx-hint">The link works for 30 minutes.</p>
+            </>
           )}
-          <div className="hx-switch" style={{ display: "grid", gap: 10 }}>
-            <div className="txt"><b>Telegram alerts per day</b><span className="hx-hint">{p.maxAlertsPerDay === null ? "No limit. Each new match that qualifies is sent straight away." : `Up to ${p.maxAlertsPerDay} a day.`}</span></div>
-            <label className="hx-check">
-              <input type="checkbox" checked={p.maxAlertsPerDay === null} disabled={busy !== null}
-                onChange={(e) => save("limit", { maxAlertsPerDay: e.target.checked ? null : 10 }, e.target.checked ? "No limit on Telegram alerts" : "Up to 10 Telegram alerts a day")} />
-              <span>No limit</span>
-            </label>
-            {p.maxAlertsPerDay !== null && (
-              <input className="hx-range" type="range" min={1} max={10} step={1} aria-label="Telegram alerts per day" value={limit ?? p.maxAlertsPerDay}
-                disabled={busy !== null}
+        </section>
+      )}
+
+      <div className="more-list">
+        <More title="Telegram alerts per day" hint={p.maxAlertsPerDay === null ? "No limit" : `Up to ${p.maxAlertsPerDay}`}>
+          <label className="hx-check">
+            <input type="checkbox" checked={p.maxAlertsPerDay === null} disabled={busy !== null}
+              onChange={(e) => save("limit", { maxAlertsPerDay: e.target.checked ? null : 10 }, e.target.checked ? "No limit on Telegram alerts" : "Up to 10 Telegram alerts a day")} />
+            <span>No limit. Each new match that qualifies is sent straight away.</span>
+          </label>
+          {p.maxAlertsPerDay !== null && (
+            <label className="hx-field"><span>Up to {limit ?? p.maxAlertsPerDay} a day</span>
+              <input type="range" min={1} max={10} step={1} value={limit ?? p.maxAlertsPerDay} disabled={busy !== null}
                 onChange={(e) => setLimit(Number(e.target.value))}
                 onPointerUp={commitLimit} onKeyUp={(e) => { if (e.key.startsWith("Arrow")) void commitLimit(); }} onBlur={commitLimit} />
-            )}
+            </label>
+          )}
+          <p className="hx-hint">WhatsApp alerts are coming soon and are not available yet.</p>
+        </More>
+
+        <More title="Plan and renewal" hint={sub ? `${sub.planName}, ${sub.autoRenews && !sub.cancelAtPeriodEnd ? "renews" : "ends"} ${fmtDate(sub.periodEnd)}` : "No plan yet"}>
+          <div className="hx-row">
+            <Link className="hx-link" to="/plans">Plans and payment</Link>
+            <Link className="hx-link" to="/refunds">Refund policy</Link>
           </div>
-          <Row title="WhatsApp alerts" hint="Coming soon. Not available yet.">
-            <Toggle on={false} label="WhatsApp alerts, coming soon" disabled onChange={() => {}} />
-          </Row>
-        </section>
+          {sub?.autoRenews && !sub.cancelAtPeriodEnd && <div><button type="button" className="hx-pill quiet" onClick={() => setDialog("cancel")} disabled={busy !== null} data-t="settings-stop-renewal">Stop renewal</button></div>}
+          <p className="hx-hint">Billing questions: <a href={`mailto:${support}`}>{support}</a></p>
+        </More>
 
-        {config.telegram.enabled && (
-          <section className="hx-card plain hx-stack" aria-labelledby="tg-title" style={{ gap: 10 }}>
-            <h2 id="tg-title" className="hx-h2">Telegram</h2>
-            {p.telegramConnected ? (
-              <div className="hx-row"><span className="hx-badge">Connected</span><button type="button" className="hx-press hx-pill quiet small" disabled={busy !== null} onClick={disconnectTelegram}>Disconnect</button></div>
-            ) : (
-              <>
-                <p className="hx-sub">Get alerts in Telegram too. Tap the link, press Start in the bot, then come back here.</p>
-                {!tgLink ? (
-                  <div><button type="button" className={`hx-press hx-pill small ${busy === "tg" ? "is-busy" : ""}`} disabled={busy !== null} onClick={connectTelegram}>Connect Telegram</button></div>
-                ) : (
-                  <div className="hx-stack" style={{ gap: 8 }}>
-                    <a className="hx-press hx-pill small" href={tgLink.url} target="_blank" rel="noreferrer" style={{ width: "fit-content" }}>Open the bot</a>
-                    <p className="hx-hint">The link works for 30 minutes. After you press Start, refresh.</p>
-                    <div><button type="button" className="hx-press hx-pill quiet small" onClick={() => void refresh()}>I pressed Start, refresh</button></div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        )}
-
-        <section className="hx-card plain" aria-labelledby="promo-title">
-          <h2 id="promo-title" className="hx-h2" style={{ marginBottom: 4 }}>Offers</h2>
-          <Row title="Send me occasional offers" hint="Off unless you turn it on. At most one email a week, and you can stop at any time.">
-            <Toggle on={p.promosOptIn} label="Send me occasional offers" disabled={busy !== null} onChange={(v) => save("promo", { promosOptIn: v }, v ? "Offers on" : "Offers off")} />
-          </Row>
-        </section>
-
-        <section className="hx-card plain" aria-labelledby="an-title">
-          <h2 id="an-title" className="hx-h2" style={{ marginBottom: 4 }}>Usage analytics</h2>
-          <Row title="Record which features I use" hint="We record which features you use, such as saving or applying to a job, linked to your account. We use it to fix problems and improve Get Me Deployed. We keep it 180 days. We use no third-party trackers or advertising cookies and never sell your data. Turning this off stops new records.">
-            <Toggle on={!!analytics?.enabled} label="Record which features I use" disabled={!analytics || busy !== null}
-              onChange={async (v) => {
-                setBusy("analytics"); setError("");
-                try { const r = await api.launch.setAnalytics(v); setAnalytics((a) => (a ? { ...a, enabled: r.enabled } : a)); toast(r.enabled ? "Feature records are on" : "Feature records are off"); }
-                catch (e) { setError(errorText(e)); } finally { setBusy(null); }
-              }} />
-          </Row>
-          {browserAsksNoTracking() && <p className="hx-hint">Your browser asks sites not to track it (Do Not Track or Global Privacy Control). Nothing is recorded while that setting is on.</p>}
-        </section>
-
-        <section className="hx-card plain hx-stack" aria-labelledby="bill-title" style={{ gap: 12 }}>
-          <h2 id="bill-title" className="hx-h2">Plan and billing</h2>
-          {sub ? (
-            <div className="hx-dl">
-              <div><span>Plan</span><span>{sub.planName}</span></div>
-              <div><span>{sub.autoRenews ? "Renews" : "Access until"}</span><span>{fmtDate(sub.periodEnd)}</span></div>
-              <div><span>Renewal</span><span>{sub.cancelAtPeriodEnd ? "Off" : sub.autoRenews ? "On" : "Not automatic"}</span></div>
-            </div>
-          ) : <p className="hx-sub">No plan yet.</p>}
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <Link className="hx-press hx-pill quiet small" to="/plans">Plans and payment</Link>
-            {sub?.autoRenews && !sub.cancelAtPeriodEnd && <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog("cancel")} disabled={busy !== null}>Stop renewal</button>}
-          </div>
-          <p className="hx-hint">Refunds: <Link className="hx-link" to="/refunds">see the policy</Link>. Billing questions: {config.supportEmail || "our support email"}.</p>
-        </section>
-
-        <section className="hx-card plain hx-stack" aria-labelledby="job-title" style={{ gap: 12 }}>
-          <h2 id="job-title" className="hx-h2">{p.gotJobAt ? "You are not looking right now" : "Got a job?"}</h2>
+        <More title={p.gotJobAt ? "You are not looking right now" : "Got a job?"} hint={p.gotJobAt ? `Alerts stopped on ${fmtDate(p.gotJobAt)}` : "Stop alerts and payments"}>
           {p.gotJobAt ? (
             <>
-              <p className="hx-sub">Alerts stopped on {fmtDate(p.gotJobAt)}. Congratulations. You can start them again any time.</p>
-              <div><button type="button" className={`hx-press hx-pill quiet small ${busy === "again" ? "is-busy" : ""}`} disabled={busy !== null} onClick={lookingAgain}>I am looking again</button></div>
+              <p>Congratulations. You can start alerts again any time.</p>
+              <div><button type="button" className="hx-pill quiet" disabled={busy !== null} onClick={lookingAgain} data-t="settings-looking-again">I am looking again</button></div>
             </>
           ) : (
             <>
-              <p className="hx-sub">Tap this and we stop alerts and your next payment straight away. Nothing is refunded and nothing more is charged.</p>
-              <div><button type="button" className="hx-press hx-pill quiet small" disabled={busy !== null} onClick={() => setDialog("gotjob")}>I got a job</button></div>
+              <p>We stop alerts and your next payment straight away. Nothing is refunded and nothing more is charged.</p>
+              <div><button type="button" className="hx-pill quiet" disabled={busy !== null} onClick={() => setDialog("gotjob")} data-t="settings-got-job">I got a job</button></div>
             </>
           )}
-        </section>
+        </More>
 
-        <section className="hx-card plain hx-stack" aria-labelledby="data-title" style={{ gap: 12 }}>
-          <h2 id="data-title" className="hx-h2">Your data</h2>
-          <p className="hx-sub">Download everything we hold about you as one JSON file.</p>
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <a className="hx-press hx-pill quiet small" href={api.exportUrl} download="hirely-my-data.json">Download my data</a>
-            <button type="button" className="hx-press hx-pill danger small" onClick={() => setDialog("delete")} disabled={busy !== null}>Delete my account</button>
+        <More title="Privacy and your data" hint="Usage records, offers, download, delete">
+          <div>
+            <Row title="Record which features I use" hint="Pages and buttons, never what you type. Kept to fix problems. Turning this off stops new records. The sign-in security log is always kept.">
+              <Toggle on={!!analytics?.enabled} label="Record which features I use" disabled={!analytics || busy !== null}
+                onChange={async (v) => {
+                  setBusy("analytics"); setError("");
+                  if (!v) setUsageConsent(false);
+                  try { const r = await api.launch.setAnalytics(v); setAnalytics((a) => (a ? { ...a, enabled: r.enabled } : a)); setUsageConsent(r.enabled); toast(r.enabled ? "Feature records are on" : "Feature records are off"); }
+                  catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+                }} />
+            </Row>
+            <Row title="Send me occasional offers" hint="At most one email a week. Off unless you turn it on.">
+              <Toggle on={p.promosOptIn} label="Send me occasional offers" disabled={busy !== null} onChange={(v) => save("promo", { promosOptIn: v }, v ? "Offers on" : "Offers off")} />
+            </Row>
           </div>
-        </section>
+          {browserAsksNoTracking() && <p className="hx-hint">Your browser asks sites not to track it (Do Not Track or Global Privacy Control). No feature records are made while that is on.</p>}
+          <div className="hx-row">
+            <a className="hx-pill quiet" href={api.exportUrl} download="hirely-my-data.json" data-t="settings-download">Download my data</a>
+            {p.hasResume && <button type="button" className="hx-pill quiet" onClick={() => setDialog("resume")} data-t="settings-delete-resume">Delete my resume</button>}
+            <button type="button" className="hx-pill danger" onClick={() => setDialog("delete")} disabled={busy !== null} data-t="settings-delete-account">Delete my account</button>
+          </div>
+        </More>
 
-        <section className="hx-card plain hx-stack" aria-labelledby="theme-title" style={{ gap: 12 }}>
-          <h2 id="theme-title" className="hx-h2">Appearance</h2>
-          <div className="hx-seg" role="radiogroup" aria-label="Theme" style={{ margin: 0, maxWidth: 360 }}>
+        <More title="Appearance" hint={theme === "system" ? "Same as your device" : theme === "light" ? "Light" : "Dark"}>
+          <div className="hx-chips" role="radiogroup" aria-label="Theme">
             {(["system", "light", "dark"] as Theme[]).map((t) => (
-              <button key={t} type="button" className="hx-press" role="radio" aria-checked={theme === t} aria-pressed={theme === t}
+              <button key={t} type="button" className="hx-chip" role="radio" aria-checked={theme === t} aria-pressed={theme === t}
                 onClick={() => { setTheme(t); applyTheme(t); }}>{t === "system" ? "Device" : t === "light" ? "Light" : "Dark"}</button>
             ))}
           </div>
-        </section>
-
-        <div><button type="button" className="hx-press hx-pill quiet" onClick={doSignOut}>Sign out</button></div>
-        <p className="hx-hint">Support: {config.supportEmail || "see the contact page"}. <Link className="hx-link" to="/contact">Contact</Link></p>
-      </main>
+        </More>
+      </div>
 
       {dialog === "gotjob" && <ConfirmDialog title="Stop alerts and renewal?" body="Alerts stop now and your next payment is cancelled. Nothing is refunded." confirmLabel="Yes, I got a job" busy={busy === "gotjob"} onConfirm={gotJob} onCancel={() => setDialog(null)} />}
       {dialog === "cancel" && <ConfirmDialog title="Stop renewal?" body={`You keep your plan until ${fmtDate(sub?.periodEnd)}. After that nothing more is charged.`} confirmLabel="Stop renewal" danger busy={busy === "cancel"} onConfirm={stopRenewal} onCancel={() => setDialog(null)} />}
       {dialog === "resume" && <ConfirmDialog title="Delete your resume?" body="We delete the resume text, your tailored resumes and your Build Score history. Your answers stay." confirmLabel="Delete resume" danger busy={busy === "resume"} onConfirm={removeResume} onCancel={() => setDialog(null)} />}
       {dialog === "delete" && (
-        <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && busy !== "delete") setDialog(null); }}>
-          <div className="hx-dialog" role="dialog" aria-modal="true" aria-labelledby="del-title">
-            <h2 id="del-title" className="hx-h2">Delete your account?</h2>
-            <p className="hx-sub">This deletes your profile, resume, matches and history, and ends your plan. It cannot be undone. Payment records are kept for 8 years, as tax law requires, with your name and email removed. Feedback you sent is deleted too.</p>
-            <label className="hx-field"><span>Type DELETE to confirm</span><input className="hx-input" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" /></label>
-            <div className="hx-row" style={{ justifyContent: "flex-end" }}>
-              <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog(null)} disabled={busy === "delete"}>Keep my account</button>
-              <button type="button" className={`hx-press hx-pill danger small ${busy === "delete" ? "is-busy" : ""}`} disabled={deleteText !== "DELETE" || busy === "delete"} onClick={deleteAccount}>Delete my account</button>
-            </div>
+        <Dialog labelledBy="del-title" onClose={() => { if (busy !== "delete") setDialog(null); }}>
+          <h2 id="del-title">Delete your account?</h2>
+          <p>This deletes your profile, resume, matches and history, and ends your plan. It cannot be undone. Payment records are kept for 8 years, as tax law requires, with your name and email removed. Feedback you sent is deleted too.</p>
+          <label className="hx-field"><span>Type DELETE to confirm</span><input className="hx-input" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" /></label>
+          <div className="hx-row end">
+            <button type="button" className="hx-pill quiet small" onClick={() => setDialog(null)} disabled={busy === "delete"}>Cancel</button>
+            <button type="button" className="hx-pill danger small" disabled={deleteText !== "DELETE" || busy === "delete"} onClick={deleteAccount}>Delete my account</button>
           </div>
-        </div>
+        </Dialog>
       )}
     </AppFrame>
   );

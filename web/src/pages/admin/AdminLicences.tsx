@@ -69,12 +69,12 @@ export function AdminLicences() {
   };
 
   return (
-    <div className="hx-stack" style={{ gap: 22 }}>
+    <div className="hx-stack">
       <section className="hx-stack" aria-labelledby="mk-title">
         <h2 id="mk-title" className="hx-h2">Make coupons</h2>
         <p className="hx-sub">A coupon is free, needs no card, and never renews. The defaults are Plus for 30 days, no AI credits, and redeemable for 14 days. Give each coupon to a named person, not a public post.</p>
         <ErrorLine msg={error} />
-        <form onSubmit={review} className="hx-card plain hx-stack" style={{ gap: 14 }}>
+        <form onSubmit={review} className="hx-stack">
           <div className="hx-grid2">
             <label className="hx-field"><span>Plan</span>
               <select className="hx-input" value={plan} onChange={(e) => setPlan(e.target.value as PlanId)}><option value="plus">Plus</option><option value="basic">Basic</option></select></label>
@@ -85,11 +85,11 @@ export function AdminLicences() {
               <span className="hx-hint">Capped at one Plus month.</span></label>
             <label className="hx-field"><span>Redeem by</span>
               <input className="hx-input" type="datetime-local" value={redeemBy} onChange={(e) => setRedeemBy(e.target.value)} /></label>
-            <label className="hx-field full" style={{ gridColumn: "1 / -1" }}><span>Labels, one per code (who it is for). {labels.length} of {MAX_LABELS}</span>
+            <label className="hx-field full"><span>Labels, one per code (who it is for). {labels.length} of {MAX_LABELS}</span>
               <textarea className="hx-input hx-textarea" rows={5} value={labelsText} onChange={(e) => setLabelsText(e.target.value)} placeholder={"Reviewer 1\nReviewer 2\nTester 3"} />
               <span className="hx-hint">Labels are kept with the batch. Do not use a public handle or a full phone number.</span></label>
           </div>
-          <div><button type="submit" className="hx-press hx-pill" disabled={busy || !valid}>Review and make codes</button></div>
+          <div><button type="submit" className="hx-pill" disabled={busy || !valid}>Review and make codes</button></div>
         </form>
       </section>
 
@@ -100,9 +100,9 @@ export function AdminLicences() {
           <ul className="hx-codes">
             {batch.codes.map((c) => <li key={c.code}><b>{c.code}</b><span>{c.label}</span></li>)}
           </ul>
-          <div className="hx-row" style={{ justifyContent: "flex-start" }}>
-            <button type="button" className="hx-press hx-pill small" onClick={download}>Download CSV</button>
-            <button type="button" className="hx-press hx-pill quiet small" onClick={() => setBatch(null)}>I have saved them, clear the screen</button>
+          <div className="hx-row">
+            <button type="button" className="hx-pill small" onClick={download}>Download CSV</button>
+            <button type="button" className="hx-pill quiet small" onClick={() => setBatch(null)}>I have saved them, clear the screen</button>
           </div>
         </section>
       )}
@@ -116,7 +116,7 @@ export function AdminLicences() {
         {list && (
           <DataTable rows={list.codes} empty="No codes yet."
             action={(row) => (row.id && !row.disabled && !row.redeemedAt ? (
-              <button type="button" className="hx-press hx-pill quiet small" onClick={() => disable(String(row.id))}>Turn off</button>
+              <button type="button" className="hx-pill quiet small" onClick={() => disable(String(row.id))}>Turn off</button>
             ) : null)} />
         )}
       </section>

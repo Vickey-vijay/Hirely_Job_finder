@@ -3,8 +3,9 @@ import { Link, useLocation } from "react-router-dom";
 import { api, errorText, fmtDate, loadRazorpay, rupees, type PlanId, type Subscription } from "../api";
 import { useAccount } from "../account";
 import { useAuth } from "../auth";
-import { AppFrame, ConfirmDialog, CreditsSummary, ErrorLine, Loading, useApp } from "../components/app";
-import { BundleNote, PackCard, PlanCards } from "../components/public";
+import { AppFrame, ConfirmDialog, CreditsLine, ErrorLine, Loading, More, useApp } from "../components/app";
+import { PackFacts, PlanCards, supportAddress } from "../components/public";
+import { BillingFacts } from "./Pricing";
 import { CouponBox, ManualPayPanel } from "../components/launch";
 
 const RANK: Record<PlanId, number> = { basic: 0, plus: 1 };
@@ -14,7 +15,7 @@ const TEST = "Test payment, no money";
 export default function Plans() {
   const { config, account, refresh } = useAccount();
   const { user } = useAuth();
-  const { say, toast, refreshCredits, credits } = useApp();
+  const { toast, refreshCredits, credits } = useApp();
   const [billing, setBilling] = useState<Awaited<ReturnType<typeof api.billing>> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -32,7 +33,7 @@ export default function Plans() {
   };
   useEffect(() => { void load(); }, []);
 
-  if (!config || !account) return <AppFrame variant="wide"><Loading label="Loading plans" /></AppFrame>;
+  if (!config || !account) return <AppFrame><Loading label="Loading plans" /></AppFrame>;
 
   const testMode = account.testPayments;
   const off = config.billingMode === "off" && !testMode;
@@ -59,7 +60,6 @@ export default function Plans() {
         await api.confirmPlan({ ref: co.ref! });
         await refresh(); await load();
         setNotice(`${TEST}. Your ${co.planName} plan is active.`);
-        say("cheer", "Your plan is on. Let's see your jobs.");
         return;
       }
       await loadRazorpay();
@@ -67,12 +67,12 @@ export default function Plans() {
         key: co.keyId,
         ...(co.mode === "subscription" ? { subscription_id: co.subscriptionId } : { order_id: co.orderId, amount: co.amountPaise, currency: "INR" }),
         name: config.business.name || "Get Me Deployed",
-        description: `${co.planName} plan, ${rupees(co.amountPaise)} a month, GST included`,
+        description: `${co.planName} plan, ${rupees(co.amountPaise)} a month`,
         prefill: co.prefill,
-        theme: { color: "#2f2f2f" },
+        theme: { color: "#1d6a46" },
         modal: { ondismiss: () => { setBusy(null); toast("Payment cancelled. Nothing was charged."); } },
         handler: (r: Record<string, string>) => {
-          finish("plan", r).then(() => { setNotice(`Your ${co.planName} plan is active.`); say("happy", "Thank you. Your plan is on."); })
+          finish("plan", r).then(() => setNotice(`Your ${co.planName} plan is active.`))
             .catch((e) => setError(errorText(e))).finally(() => setBusy(null));
         },
       });
@@ -94,7 +94,6 @@ export default function Plans() {
         await api.confirmPack({ ref: co.ref! });
         await refreshCredits(); await refresh();
         setNotice(`${TEST}. ${co.credits} AI credits added. They last 90 days.`);
-        say("cheer", "Credits added. Take your time with them.");
         return;
       }
       await loadRazorpay();
@@ -104,8 +103,8 @@ export default function Plans() {
         amount: co.amountPaise,
         currency: "INR",
         name: config.business.name || "Get Me Deployed",
-        description: `${config.creditPack.name}, ${rupees(co.amountPaise)} one time, GST included`,
-        theme: { color: "#2f2f2f" },
+        description: `${config.creditPack.name}, ${rupees(co.amountPaise)} one time`,
+        theme: { color: "#1d6a46" },
         modal: { ondismiss: () => { setBusy(null); toast("Payment cancelled. Nothing was charged."); } },
         handler: (r: Record<string, string>) => {
           finish("pack", r).then(() => setNotice(`${co.credits} AI credits added. They last 90 days.`))
@@ -140,100 +139,92 @@ export default function Plans() {
   const packFull = !!credits && credits.packBalance + config.creditPack.credits > config.creditPack.maxBalance;
 
   const action = (p: (typeof config.plans)[number]) => {
-    if (off) return <button type="button" className="hx-press hx-pill block" disabled>Payments are not switched on yet</button>;
-    if (current === p.id && sub?.cancelAtPeriodEnd) return <button type="button" className="hx-press hx-pill block" disabled>Ends at period end</button>;
-    if (current === p.id) return <button type="button" className="hx-press hx-pill block" disabled>Your current plan</button>;
-    if (current && RANK[p.id] < RANK[current]) return <button type="button" className="hx-press hx-pill block" disabled>To switch down, stop renewal first</button>;
+    if (off) return <button type="button" className="hx-pill block quiet" disabled>Payments are not switched on yet</button>;
+    if (current === p.id && sub?.cancelAtPeriodEnd) return <button type="button" className="hx-pill block quiet" disabled>Ends at period end</button>;
+    if (current === p.id) return <button type="button" className="hx-pill block quiet" disabled>Your current plan</button>;
+    if (current && RANK[p.id] < RANK[current]) return <button type="button" className="hx-pill block quiet" disabled>To switch down, stop renewal first</button>;
     const verb = current ? "Upgrade to" : "Choose";
     return (
-      <button type="button" className={`hx-press hx-pill block ${busy === p.id ? "is-busy" : ""}`} disabled={busy !== null || !user} onClick={() => buyPlan(p.id)}>
+      <button type="button" className={`hx-pill block ${p.id === "plus" ? "" : "quiet"}`} disabled={busy !== null || !user} onClick={() => buyPlan(p.id)} data-t={`plans-choose-${p.id}`}>
         {busy === p.id ? <span className="hx-spin" aria-hidden /> : null} {verb} {p.name}{payLabel}
       </button>
     );
   };
 
+  const support = supportAddress(config);
+
   return (
-    <AppFrame variant="wide">
-      <main className="hx-main" aria-labelledby="plans-title">
-        <header>
-          <h1 id="plans-title" className="hx-h1">Plans and payment</h1>
-        </header>
+    <AppFrame labelledBy="plans-title">
+      <div className="page-head">
+        <h1 id="plans-title">Plans and payment</h1>
+        <p className="lead">
+          {sub ? `You are on ${sub.planName}. ${endsLine ?? (sub.cancelAtPeriodEnd ? `It ends on ${fmtDate(sub.periodEnd)}.` : sub.autoRenews ? `It renews each month, next on ${fmtDate(sub.periodEnd)}.` : `It does not renew. Access until ${fmtDate(sub.periodEnd)}.`)}`
+            : "You do not have a plan yet. Alerts and AI tools start once a plan is active."}
+        </p>
+        {sub?.autoRenews && !sub.cancelAtPeriodEnd && (
+          <div><button type="button" className="hx-pill quiet small" onClick={() => setAskCancel(true)} disabled={busy !== null} data-t="plans-stop-renewal">Stop renewal</button></div>
+        )}
+      </div>
 
-        {testMode && <div className="hx-notice test"><b>{TEST}.</b> Your payments are simulated for testing. Nothing is charged to any card or UPI.</div>}
-        {off && <div className="hx-notice warn">Payments are not switched on yet. You can read the plans now. Please check back soon.</div>}
-        {notice && <div className="hx-notice ok" role="status">{notice}</div>}
-        <ErrorLine msg={error} />
+      {testMode && <p className="hx-notice"><b>{TEST}.</b> Payments are simulated. Nothing is charged to any card or UPI.</p>}
+      {off && <p className="hx-notice warn">Payments are not switched on yet. Please check back soon.</p>}
+      {notice && <p className="hx-notice ok" role="status">{notice}</p>}
+      <ErrorLine msg={error} />
 
-        <section className="hx-stack" aria-labelledby="cur-title">
-          <h2 id="cur-title" className="hx-h2">Your plan</h2>
-          {sub ? (
-            <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
-              <div><span>Plan</span><span>{sub.planName}</span></div>
-              <div><span>Status</span><span>{sub.cancelAtPeriodEnd ? "Ends at the end of this period" : "Active"}</span></div>
-              <div><span>{sub.autoRenews ? "Renews on" : "Access until"}</span><span>{fmtDate(sub.periodEnd)}</span></div>
-              <div><span>Renewal</span><span>{endsLine ?? (sub.autoRenews ? "Automatic each month" : "Does not renew automatically")}</span></div>
-            </div>
-          ) : (
-            <p className="hx-sub">You do not have a plan yet. Choose one below. Your alerts and AI features start once a plan is active.</p>
-          )}
-          {sub?.autoRenews && !sub.cancelAtPeriodEnd && (
-            <div><button type="button" className="hx-press hx-pill quiet small" onClick={() => setAskCancel(true)} disabled={busy !== null}>Stop renewal</button></div>
-          )}
-        </section>
+      <section className="hx-stack" aria-label="Monthly plans">
+        <PlanCards plans={config.plans} action={action} featuredId="plus" />
+        <p className="hx-hint">
+          Billed monthly. Basic includes {config.trialCredits.credits} AI credits once, valid {config.trialCredits.days} days. Plus includes {config.plusMonthCredits} AI credits each billing month. Unused credits do not carry over.
+        </p>
+      </section>
 
-        <section className="hx-stack" aria-labelledby="choose-title">
-          <h2 id="choose-title" className="hx-h2">Monthly plans</h2>
-          <PlanCards plans={config.plans} action={action} testLabel={testMode} featuredId="plus" />
-          <p className="hx-hint">
-            Basic gives you {config.trialCredits.credits} AI credits once, valid {config.trialCredits.days} days. Plus gives you {config.plusMonthCredits} AI credits each billing month. Unused credits do not carry over.
-          </p>
-          <BundleNote config={config} />
-        </section>
+      <div className="more-list">
+        <More title="Have a coupon?" hint="Free Plus for 30 days" id="coupon" open={location.hash === "#coupon"} t="plans-coupon">
+          <CouponBox />
+        </More>
 
-        <section className="hx-stack" aria-labelledby="pack-title">
-          <h2 id="pack-title" className="hx-h2">AI credits pack</h2>
-          <PackCard config={config} />
-          {credits && credits.granted > 0 && <div className="hx-card plain"><CreditsSummary credits={credits} /></div>}
+        {config.manualPay?.enabled && (
+          <More title="Pay by WhatsApp and UPI" hint="For people in India" t="plans-upi">
+            <ManualPayPanel config={config} live={live} />
+          </More>
+        )}
+
+        <More title="Extra AI credits" hint={`${config.creditPack.credits} credits for ${rupees(config.creditPack.pricePaise)}, one time`} t="plans-pack">
+          <PackFacts config={config} />
+          <CreditsLine credits={credits} />
           {!live && <p className="hx-notice">The pack needs an active Basic or Plus plan.</p>}
-          {packFull && <p className="hx-notice warn">Your pack balance is near the {config.creditPack.maxBalance} credit limit, so another pack would go over it. Use some credits first.</p>}
+          {packFull && <p className="hx-notice warn">Your pack balance is near the {config.creditPack.maxBalance} credit limit. Use some credits first.</p>}
           <div>
-            <button type="button" className={`hx-press hx-pill ${busy === "pack" ? "is-busy" : ""}`}
-              disabled={off || !live || packFull || busy !== null}
-              onClick={buyPack}>
+            <button type="button" className="hx-pill quiet" disabled={off || !live || packFull || busy !== null} onClick={buyPack} data-t="plans-buy-pack">
               {busy === "pack" ? <span className="hx-spin" aria-hidden /> : null} Buy the pack, {rupees(config.creditPack.pricePaise)}{payLabel}
             </button>
           </div>
-        </section>
+        </More>
 
-        <ManualPayPanel config={config} live={live} />
-        <CouponBox />
-
-        <section className="hx-stack" aria-labelledby="refund-title">
-          <h2 id="refund-title" className="hx-h2">Refunds</h2>
-          <p className="hx-sub">{refundText}</p>
-          <p className="hx-hint"><Link className="hx-link" to="/refunds">Full refund and cancellation policy</Link></p>
-        </section>
-
-        <section className="hx-stack" aria-labelledby="hist-title">
-          <h2 id="hist-title" className="hx-h2">Payments</h2>
-          <p className="hx-hint"><Link className="hx-link" to="/receipts">Open my receipts</Link></p>
+        <More title="Payments and receipts" hint={billing ? (billing.payments.length ? `${billing.payments.length} so far` : "No payments yet") : undefined}>
+          <p><Link className="hx-link" to="/receipts" data-t="plans-receipts">Open my receipts</Link></p>
           {!billing && !error && <Loading label="Loading payments" />}
-          {billing && billing.payments.length === 0 && <p className="hx-sub">No payments yet.</p>}
           {billing && billing.payments.length > 0 && (
-            <div className="hx-card plain hx-dl" style={{ padding: "4px 18px" }}>
+            <div className="hx-dl">
               {billing.payments.map((p) => (
-                <div key={p.id}><span>{fmtDate(p.at)}</span><span>{rupees(p.amountPaise)} &middot; {p.status === "captured" ? "Paid" : p.status}{p.id.startsWith("mockpay_") ? " (test)" : ""}</span></div>
+                <div key={p.id}><span>{fmtDate(p.at)}</span><span>{rupees(p.amountPaise)}, {p.status === "captured" ? "Paid" : p.status}{p.id.startsWith("mockpay_") ? " (test)" : ""}</span></div>
               ))}
             </div>
           )}
-          <p className="hx-hint">Need help with a payment? Email <a className="hx-link" href={`mailto:${config.supportEmail}`}>{config.supportEmail || "support"}</a> with the date and amount.</p>
-        </section>
-      </main>
+          <p className="hx-hint">Help with a payment: email <a href={`mailto:${support}`}>{support}</a> with the date and amount.</p>
+        </More>
+
+        <More title="Billing, delivery and refunds">
+          <BillingFacts config={config} />
+          <p className="hx-notice"><b>Refund rule.</b> {refundText}</p>
+          <p><Link className="hx-link" to="/refunds">Full refund and cancellation policy</Link></p>
+        </More>
+      </div>
 
       {askCancel && (
         <ConfirmDialog
           title="Stop renewal?"
-          body={<>You keep your plan until {fmtDate(sub?.periodEnd)}. After that it does not renew, and nothing more is charged. AI credits already bought are not affected by this.</>}
+          body={<>You keep your plan until {fmtDate(sub?.periodEnd)}. After that it does not renew, and nothing more is charged. AI credits already bought are not affected.</>}
           confirmLabel="Stop renewal"
           danger
           busy={busy === "cancel"}
