@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, errorText, fmtDate, type Profile } from "../api";
 import { useAccount } from "../account";
 import { useAuth } from "../auth";
 import { AppFrame, ConfirmDialog, ErrorLine, useApp } from "../components/app";
+import { browserAsksNoTracking } from "../telemetry";
 
 type Dialog = null | "gotjob" | "cancel" | "delete" | "resume";
 type Theme = "system" | "light" | "dark";
@@ -45,6 +46,8 @@ export default function Settings() {
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [limit, setLimit] = useState<number | null>(null);
   const [tgLink, setTgLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [analytics, setAnalytics] = useState<{ enabled: boolean; respectsDoNotTrack: boolean; respectsGpc: boolean } | null>(null);
+  useEffect(() => { api.launch.analyticsSettings().then(setAnalytics).catch(() => setAnalytics(null)); }, []);
 
   if (!account || !config || !user) return null;
   const p: Profile = account.profile;
@@ -180,6 +183,19 @@ export default function Settings() {
           </Row>
         </section>
 
+        <section className="hx-card plain" aria-labelledby="an-title">
+          <h2 id="an-title" className="hx-h2" style={{ marginBottom: 4 }}>Usage analytics</h2>
+          <Row title="Record which features I use" hint="We record which features you use, such as saving or applying to a job, linked to your account. We use it to fix problems and improve Get Me Deployed. We keep it 180 days. We use no third-party trackers or advertising cookies and never sell your data. Turning this off stops new records.">
+            <Toggle on={!!analytics?.enabled} label="Record which features I use" disabled={!analytics || busy !== null}
+              onChange={async (v) => {
+                setBusy("analytics"); setError("");
+                try { const r = await api.launch.setAnalytics(v); setAnalytics((a) => (a ? { ...a, enabled: r.enabled } : a)); toast(r.enabled ? "Feature records are on" : "Feature records are off"); }
+                catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+              }} />
+          </Row>
+          {browserAsksNoTracking() && <p className="hx-hint">Your browser asks sites not to track it (Do Not Track or Global Privacy Control). Nothing is recorded while that setting is on.</p>}
+        </section>
+
         <section className="hx-card plain hx-stack" aria-labelledby="bill-title" style={{ gap: 12 }}>
           <h2 id="bill-title" className="hx-h2">Plan and billing</h2>
           {sub ? (
@@ -241,7 +257,7 @@ export default function Settings() {
         <div className="hx-scrim" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && busy !== "delete") setDialog(null); }}>
           <div className="hx-dialog" role="dialog" aria-modal="true" aria-labelledby="del-title">
             <h2 id="del-title" className="hx-h2">Delete your account?</h2>
-            <p className="hx-sub">This deletes your profile, resume, matches and history, and ends your plan. It cannot be undone. Payment records keep only the plan, amount, date and payment ID, as the law requires.</p>
+            <p className="hx-sub">This deletes your profile, resume, matches and history, and ends your plan. It cannot be undone. Payment records are kept for 8 years, as tax law requires, with your name and email removed. Feedback you sent is deleted too.</p>
             <label className="hx-field"><span>Type DELETE to confirm</span><input className="hx-input" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" /></label>
             <div className="hx-row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="hx-press hx-pill quiet small" onClick={() => setDialog(null)} disabled={busy === "delete"}>Keep my account</button>

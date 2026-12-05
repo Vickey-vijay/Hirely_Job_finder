@@ -5,6 +5,7 @@ import { useAccount } from "../account";
 import { useAuth } from "../auth";
 import { AppFrame, ConfirmDialog, CreditsSummary, ErrorLine, Loading, useApp } from "../components/app";
 import { BundleNote, PackCard, PlanCards } from "../components/public";
+import { LicenceBox, ManualPayPanel } from "../components/launch";
 
 const RANK: Record<PlanId, number> = { basic: 0, plus: 1 };
 const TEST = "Test payment, no money";
@@ -124,6 +125,12 @@ export default function Plans() {
     } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   };
 
+  // One refund policy on this page: the manual rule when WhatsApp and UPI pay is on, otherwise the card wording.
+  const refundText = config.manualPay?.enabled ? config.manualPay.refundPolicy : config.refund.text;
+  const manualPlan = sub?.provider === "manual";
+  const licencePlan = sub?.provider === "launch";
+  const endsLine = manualPlan ? `Manual plan, does not renew, ends on ${fmtDate(sub?.periodEnd)}` : licencePlan ? `Launch licence, free, ends ${fmtDate(sub?.periodEnd)}` : null;
+
   const packFull = !!credits && credits.packBalance + config.creditPack.credits > config.creditPack.maxBalance;
 
   const action = (p: (typeof config.plans)[number]) => {
@@ -158,7 +165,7 @@ export default function Plans() {
               <div><span>Plan</span><span>{sub.planName}</span></div>
               <div><span>Status</span><span>{sub.cancelAtPeriodEnd ? "Ends at the end of this period" : "Active"}</span></div>
               <div><span>{sub.autoRenews ? "Renews on" : "Access until"}</span><span>{fmtDate(sub.periodEnd)}</span></div>
-              <div><span>Renewal</span><span>{sub.autoRenews ? "Automatic each month" : "Does not renew automatically"}</span></div>
+              <div><span>Renewal</span><span>{endsLine ?? (sub.autoRenews ? "Automatic each month" : "Does not renew automatically")}</span></div>
             </div>
           ) : (
             <p className="hx-sub">You do not have a plan yet. Choose one below. Your alerts and AI features start once a plan is active.</p>
@@ -192,14 +199,18 @@ export default function Plans() {
           </div>
         </section>
 
+        <ManualPayPanel config={config} live={live} />
+        <LicenceBox />
+
         <section className="hx-stack" aria-labelledby="refund-title">
           <h2 id="refund-title" className="hx-h2">Refunds</h2>
-          <p className="hx-sub">{config.refund.text}</p>
+          <p className="hx-sub">{refundText}</p>
           <p className="hx-hint"><Link className="hx-link" to="/refunds">Full refund and cancellation policy</Link></p>
         </section>
 
         <section className="hx-stack" aria-labelledby="hist-title">
           <h2 id="hist-title" className="hx-h2">Payments</h2>
+          <p className="hx-hint"><Link className="hx-link" to="/receipts">Open my receipts</Link></p>
           {!billing && !error && <Loading label="Loading payments" />}
           {billing && billing.payments.length === 0 && <p className="hx-sub">No payments yet.</p>}
           {billing && billing.payments.length > 0 && (

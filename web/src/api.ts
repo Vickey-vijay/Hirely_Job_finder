@@ -26,6 +26,8 @@ export type PublicConfig = {
   countries: Country[];
   internshipRoles: string[];
   stats: { jobs: number; companies: number; sources: number };
+  /** Pay by WhatsApp and UPI. Hidden (enabled false) once card checkout is live or when not configured. */
+  manualPay?: { enabled: boolean; whatsappNumber: string; upiId: string; refundPolicy: string; payeeName: string };
 };
 
 export type User = { id: string; name: string; email: string; picture: string | null; isAdmin: boolean };
@@ -91,8 +93,33 @@ export type PayCheckout = {
   amountPaise: number; planName: string; prefill: { name: string; email: string };
 };
 
+/** Launch: manual pay (WhatsApp + UPI), receipts, free licences, feedback, analytics settings, admin money and analytics. */
+export type ManualPayStatus = { enabled: boolean; eligible: boolean; reason: "not_available" | "india_only" | null };
+export type ManualOrder = {
+  code: string; product: "basic" | "plus" | "pack"; productName: string; amountPaise: number; priceText: string;
+  whatsappUrl: string; upiId: string; upiNote: string; refundText: string; afterPayment: string;
+  seller: Business; paidTo: string;
+};
+export type Receipt = {
+  receiptNumber: number; issuedAt: string; issuedAtIst: string; accountEmail: string | null; item: string; amount: string;
+  amountPaise: number; method: string; reference: string | null; paidTo: string; seller: Business; refundPolicy: string;
+  refunded: boolean; refundedOn: string | null; plan: string | null; periodEnd: string | null; title: string;
+};
+export type LicenceCode = { code: string; label: string };
+export type LicenceBatch = { batchId: string; codes: LicenceCode[]; csv: string; warning: string };
+export type LicenceRedeem = { ok: true; plan: PlanId | null; planName: string | null; endsAt: string | null; credits: number; text: string };
+export type AdminGrantResult = { ok: true; ledgerId: string; receiptNumber: number; plan: PlanId | null; periodEnd: string | null; pack: boolean; credits: number };
+export type ProductChoice = "basic" | "plus";
+export type Health = { ok: boolean; db: "ok" | "down" | "none"; lastCollectionAt: string | null; version: string };
+
 const MESSAGES: Record<string, string> = {
-  unauthenticated: "Please sign in again.",
+  code_not_valid: "That code is not valid. Check it, or ask for a new one.",
+  one_licence_per_account: "This account already has a launch licence. One licence per account.",
+  too_many_redeem_attempts: "Too many tries. Please wait an hour and try again.",
+  india_only: "Pay-by-WhatsApp is for people in India. Card payment will be available for you when it opens.",
+  not_available: "This is not available right now.",
+  too_many_feedback: "You have sent a few reviews already. Thank you. Please try again later.",
+  rating_1_to_5: "Please pick a rating from 1 to 5.",
   network: "Can't reach the server. Check your connection and try again.",
   rate: "Too many tries. Please wait a minute.",
   roles_required: "Add at least one job role you want.",
@@ -237,8 +264,49 @@ export const api = {
   chat: (mode: "resume" | "interview") => call<{ mode: string; messages: ChatMessage[]; balance: number }>("GET", `/api/ai/chat${qs({ mode })}`),
   send: (mode: "resume" | "interview", message: string) => call<{ reply: string; blocked: boolean; charged: boolean; creditCost: number }>("POST", "/api/ai/chat", { mode, message }),
 
+  // Launch: manual pay, receipts, licences, feedback, analytics settings
+  launch: {
+    health: () => call<Health>("GET", "/api/health"),
+    manualPayStatus: () => call<ManualPayStatus>("GET", "/api/manual-pay/status"),
+    manualOrder: (product: "basic" | "plus" | "pack") => call<ManualOrder>("POST", "/api/manual-pay/orders", { product }),
+    receipts: () => call<{ receipts: { id: string; receiptNumber: number; createdAt: string; product: string; method: string; amountPaise: number }[] }>("GET", "/api/receipts"),
+    receipt: (id: string) => call<{ receipt: Receipt }>("GET", `/api/receipts/${encodeURIComponent(id)}`),
+    redeemLicence: (code: string) => call<LicenceRedeem>("POST", "/api/licences/redeem", { code }),
+    sendFeedback: (b: { rating: number; comment?: string; page?: string; consentQuote?: boolean }) => call<{ ok: true }>("POST", "/api/feedback", b),
+    analyticsSettings: () => call<{ enabled: boolean; respectsDoNotTrack: boolean; respectsGpc: boolean }>("GET", "/api/analytics/settings"),
+    setAnalytics: (enabled: boolean) => call<{ enabled: boolean }>("PATCH", "/api/analytics/settings", { enabled }),
+    /** Browser events only: page_view (signed in), apply_link_click, whatsapp_pay_click. Others are refused quietly. */
+    event: (name: "page_view" | "apply_link_click" | "whatsapp_pay_click", props?: { route?: string; plan?: string }) =>
+      call<void>("POST", "/api/analytics/event", { name, props }),
+    reportError: (b: { message: string; source?: "window" | "promise" | "boundary"; route?: string }) => call<void>("POST", "/api/client-errors", b),
+  },
+
   // Admin
   admin: {
+    lookup: (email: string) => call<{ user: { id: string; email: string; name: string; createdAt: string; homeCountry: string | null; analyticsOff: boolean };
+      liveSubscription: { plan: PlanId; provider: string; status: string; periodEnd: string | null; cancelAtPeriodEnd: boolean } | null;
+      aiCreditsLeft: number; ledger: { id: string; receiptNumber: number; kind: string; product: string | null; method: string; amountPaise: number; reference: string | null; createdAt: string; periodEnd: string | null }[] }>(
+      "GET", `/api/admin/payments/lookup${qs({ email })}`),
+    /** Confirm step: the admin must type the same email again (confirmEmail) and set confirmed. Server refuses otherwise. */
+    grant: (b: { email: string; confirmEmail: string; confirmed: true; plan?: ProductChoice; pack?: boolean; days?: number; method: "upi" | "bank" | "free";
+      reference?: string; orderCode?: string; amountPaise: number; note?: string }) => call<AdminGrantResult>("POST", "/api/admin/payments/grant", b),
+    revoke: (b: { grantId: string; reason: string; confirmEmail: string; confirmed: true }) => call<{ ok: true; ledgerId: string; receiptNumber: number }>("POST", "/api/admin/payments/revoke", b),
+    refund: (b: { grantId: string; reference: string; note?: string; confirmEmail: string; confirmed: true; sameAccount: true }) =>
+      call<{ ok: true; ledgerId: string; receiptNumber: number; refundDueBy: string }>("POST", "/api/admin/payments/refund", b),
+    ledger: (limit = 100) => call<{ rows: Record<string, unknown>[] }>("GET", `/api/admin/payments/ledger${qs({ limit: String(limit) })}`),
+    paymentSummary: () => call<{ months: { month: string; payments: number; netPaise: string; refunds: number }[]; note: string }>("GET", "/api/admin/payments/summary"),
+    ledgerCsvUrl: "/api/admin/payments/ledger.csv",
+    createLicences: (b: { plan: PlanId; days: number; credits: number; redeemBy: string; labels: string[] }) => call<LicenceBatch>("POST", "/api/admin/licences", b),
+    licences: () => call<{ batches: Record<string, unknown>[]; codes: Record<string, unknown>[] }>("GET", "/api/admin/licences"),
+    disableLicence: (id: string) => call<{ ok: true }>("POST", `/api/admin/licences/${encodeURIComponent(id)}/disable`, {}),
+    feedback: (limit = 100) => call<{ rows: { id: string; rating: number; comment: string; page: string; consentQuote: boolean; createdAt: string; email: string | null; freeAccess: boolean }[] }>(
+      "GET", `/api/admin/feedback${qs({ limit: String(limit) })}`),
+    feedbackCsvUrl: "/api/admin/feedback.csv",
+    audit: (limit = 200) => call<{ rows: { id: number; adminEmail: string; action: string; target: string; before: unknown; after: unknown; createdAt: string }[] }>("GET", `/api/admin/audit${qs({ limit: String(limit) })}`),
+    errors: () => call<{ rows: { source: string; route: string; status: number | null; message: string; createdAt: string; requestId: string | null }[] }>("GET", "/api/admin/errors"),
+    analytics: () => call<Record<string, any>>("GET", "/api/admin/analytics"),
+
+    // Existing admin screens (overview, sources, users, niche requests, AI)
     overview: () => call<Record<string, any>>("GET", "/api/admin/overview"),
     sources: () => call<{ kinds: string[]; sources: any[] }>("GET", "/api/admin/sources"),
     addSource: (b: { kind: string; token: string; company: string }) => call("POST", "/api/admin/sources", b),

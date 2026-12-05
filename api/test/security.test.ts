@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../src/app.js";
 import { createBilling } from "../src/billing.js";
 import { loadConfig } from "../src/config.js";
-import { migrate, type Db } from "../src/db.js";
+import { migrate, pgliteTransaction, type Db } from "../src/db.js";
 import { createNotifier } from "../src/notify.js";
 import { createPipeline } from "../src/pipeline.js";
 import { buildResumeDocx } from "../src/resume-docx.js";
@@ -39,6 +39,7 @@ async function start(extraEnv: Record<string, string> = {}, wrapDb?: (db: Db) =>
     async query<T>(sql: string, params?: unknown[]) { return (await pg.query<T>(sql, params)).rows as T[]; },
     async exec(sql) { await pg.exec(sql); },
     close: () => pg.close(),
+    transaction: (fn) => pgliteTransaction(pg, fn),
   };
   await migrate(raw);
   const db = wrapDb ? wrapDb(raw) : raw;

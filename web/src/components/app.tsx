@@ -5,6 +5,7 @@ import Pet, { type PetMood } from "../design/Pet";
 import { useAuth } from "../auth";
 import { useAccount } from "../account";
 import { api, fmtDate, type Credits } from "../api";
+import { FeedbackButton } from "./launch";
 
 /* ---------- Shared app state: toast, pet mood, credits ---------- */
 
@@ -161,6 +162,7 @@ export function AppFrame({ variant = "wide", children }: { variant?: "jobs" | "w
         </aside>
         {children}
       </div>
+      {user && <FeedbackButton />}
     </div>
   );
 }

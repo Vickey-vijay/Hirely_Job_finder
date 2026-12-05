@@ -200,8 +200,9 @@ export default function Onboarding() {
             )}
             {preview && preview.examples.length > 0 && (
               <div className="hx-found">
-                {preview.examples.map((ex) => (
-                  <div key={ex.title + ex.company} className="hx-card plain">
+                {preview.examples.map((ex, i) => (
+                  // The index keeps keys unique: two real postings can share a title and company.
+                  <div key={`${i}-${ex.title}-${ex.company}`} className="hx-card plain">
                     <p className="hx-company">{ex.company}</p>
                     <b className="hx-h2">{ex.title}</b>
                     <p className="hx-sub">{ex.location ? `${ex.location} · ` : ""}{ex.score}/10 match</p>
@@ -244,9 +245,10 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
       <div className="hx-speaker"><Pet inline mood="idle" /><div className="hx-bubble bot">Upload your resume and I will read it for your roles, skills and places. You can skip this and answer questions instead.</div></div>
       {!guess && (
         <form onSubmit={upload} className="hx-stack">
+          <p className="hx-hint">Your profile comes first: the other pages open once it is set up. It takes about two minutes.</p>
           <label className="hx-field">
             <span>Resume (PDF, DOCX or TXT, up to 5 MB)</span>
-            <input className="hx-input" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            <input className="hx-input hx-file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(""); }} />
           </label>
           <div className="hx-row" style={{ justifyContent: "flex-start" }}>
@@ -255,6 +257,7 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
             </button>
             <button type="button" className="hx-press hx-pill quiet" onClick={() => void onDone()}>Skip for now</button>
           </div>
+          {!file && <p className="hx-hint">Choose a file to enable Upload and read, or skip for now and answer questions instead.</p>}
           <ErrorLine msg={error} />
         </form>
       )}

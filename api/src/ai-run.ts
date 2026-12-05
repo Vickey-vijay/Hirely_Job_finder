@@ -3,6 +3,10 @@ import type { Db } from "./db.js";
 import { adjustBudget, allocate, ceilingPaise, release, reserveBudget } from "./credits.js";
 import { costPaise } from "./llm.js";
 import { AI_ACTIONS_PER_HOUR } from "./plans.js";
+import { recordEvent } from "./launch/analytics.js";
+
+/** Each person may start at most this many AI actions in any rolling 24 hours. */
+const AI_ACTIONS_PER_DAY = 100;
 
 /**
  * Every AI call goes through here, in this order:
@@ -24,10 +28,17 @@ export async function runAi<T>(
 ): Promise<AiOutcome<T>> {
   const recent = await db.query<{ n: string }>("select count(*)::text as n from ai_ledger where user_id = $1 and created_at > now() - interval '1 hour'", [userId]);
   if (Number(recent[0]?.n ?? 0) >= AI_ACTIONS_PER_HOUR) return { ok: false, error: "rate_limited" };
+  const today = await db.query<{ n: string; spent: string }>(
+    `select count(*) filter (where user_id = $1)::text as n,
+            coalesce(sum(case when status = 'committed' then est_cost_paise else reserved_cost_paise end), 0)::text as spent
+     from ai_ledger where status in ('reserved', 'committed') and created_at > now() - interval '24 hours'`, [userId]);
+  if (Number(today[0]?.n ?? 0) >= AI_ACTIONS_PER_DAY) return { ok: false, error: "rate_limited" };
 
   const usdInr = cfg.llm?.usdInr ?? 90;
   const month = new Date().toISOString().slice(0, 7);
   const reserved = costPaise(caps.input, caps.output, usdInr);
+  // Global daily cap (rolling 24 hours): when the day's spend reaches it, every person's AI pauses.
+  if (Number(today[0]?.spent ?? 0) + reserved > cfg.aiDailyCapRs * 100) return { ok: false, error: "ai_paused" };
   const row = (await db.query<{ id: string }>(
     "insert into ai_ledger (user_id, feature, status, credits, reserved_cost_paise, month) values ($1, $2, 'reserved', $3, $4, $5) returning id",
     [userId, feature, credits, reserved, month]))[0];
@@ -73,5 +84,6 @@ export async function runAi<T>(
     return { ok: true, value: out.value, charged: false };
   }
   await finish("committed", { tokensIn: out.tokensIn, tokensOut: out.tokensOut, est: actual });
+  await recordEvent(db, userId, "ai_used", { feature }).catch(() => {}); // product usage, whitelisted feature name only
   return { ok: true, value: out.value, charged: true };
 }

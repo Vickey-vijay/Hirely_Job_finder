@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ArrowSquareOut, FadersHorizontal, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { api, errorText, type Match } from "../api";
 import { useAccount } from "../account";
+import { track } from "../telemetry";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
 
 type Tab = "new" | "saved" | "applied" | "dismissed";
@@ -186,7 +187,9 @@ export default function Jobs() {
               </div>
             </div>
             <div className="hx-actions">
-              <a className="hx-press hx-pill" href={selected.url} target="_blank" rel="noreferrer">Apply on company site <ArrowSquareOut size={16} weight="bold" /></a>
+              {/^https?:\/\//i.test(selected.url ?? "") && (
+                <a className="hx-press hx-pill" href={selected.url} target="_blank" rel="noreferrer" onClick={() => track("apply_link_click")}>Apply on company site <ArrowSquareOut size={16} weight="bold" /></a>
+              )}
               {tab !== "applied" && <button type="button" className="hx-press hx-pill quiet" disabled={busyId === selected.id} onClick={() => move(selected, "applied", "Marked as applied")}>I applied</button>}
               {tab !== "dismissed" && <button type="button" className="hx-press hx-pill quiet" disabled={busyId === selected.id} onClick={() => move(selected, "dismissed", "Moved to Not for me")}>Not for me</button>}
               {tab !== "new" && <button type="button" className="hx-press hx-pill quiet" disabled={busyId === selected.id} onClick={() => move(selected, "new", "Moved back to New")}>Move to New</button>}

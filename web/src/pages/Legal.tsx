@@ -54,12 +54,13 @@ export function Terms() {
       <p>You must be 18 or older and give accurate information. One account is for one person. Keep access to your email and Google account safe, because they are how you sign in.</p>
       <h2>4. Plans, credits and price</h2>
       <ul>
-        {b.plans.map((p) => <li key={p.id}><b>{p.name}</b>: {rupees(p.pricePaise)} a month, including GST. {p.tagline}</li>)}
-        {b.pack && <li><b>{b.pack.name}</b>: {rupees(b.pack.pricePaise)} one time, {b.pack.credits} AI credits valid {b.pack.validDays} days. It does not renew and needs an active plan.</li>}
+        {b.plans.map((p) => <li key={p.id}><b>{p.name}</b>: {rupees(p.pricePaise)} a month, no extra charges. {p.tagline}</li>)}
+        {b.pack && <li><b>{b.pack.name}</b>: {rupees(b.pack.pricePaise)} one time, no extra charges, {b.pack.credits} AI credits valid {b.pack.validDays} days. It does not renew and needs an active plan.</li>}
       </ul>
       <p>AI credits are a usage allowance for AI features. They are not money, cannot be exchanged, and have an expiry date shown in your account. If we change a price we will tell you by email before it applies to your next payment.</p>
       <h2>5. Payment and renewal</h2>
-      <p>Payments are handled by Razorpay. A monthly plan renews automatically until you stop renewal in Settings or in the plans page. Full details are in our <Link className="hx-link" to="/refunds">Refund and Cancellation Policy</Link>, which forms part of these terms.</p>
+      <p>You can pay in two ways. <b>Pay by WhatsApp and UPI</b> (for people in India): you pay the UPI ID shown, quoting your order code, and we switch the plan on by hand after we see the payment in our bank or UPI app. A plan paid this way does not renew by itself. It ends on the date shown, and you pay again to continue. <b>Card payment</b> through Razorpay is not switched on yet. When it opens, a monthly plan renews automatically until you stop renewal in Settings or on the plans page. Full details are in our <Link className="hx-link" to="/refunds">Refund and Cancellation Policy</Link>, which forms part of these terms.</p>
+      <p>A <b>launch licence</b> is free. We never ask for a card for it, it never converts into a paid plan, and it never shortens a plan you already pay for. Receiving free access is not a condition of any review, and any review of free access must say that the person received it free.</p>
       <h2>6. Alerts</h2>
       <p>We send email alerts (bundled, at most one email every 2 hours), an optional morning summary, and Telegram alerts only after you connect our bot yourself. WhatsApp alerts are coming soon and are not available yet. You set how many instant alerts you get a day (1 to 10).</p>
       <h2>7. Acceptable use</h2>
@@ -78,14 +79,17 @@ export function Privacy() {
   const b = useBiz();
   return (
     <Doc title="Privacy Policy">
-      <p>This notice explains what personal data {b.name} collects, why, and your choices, in line with India's Digital Personal Data Protection Act, 2023.</p>
+      <p>This notice explains what personal data {b.name} collects, why, how long we keep it, and your choices. We follow the principles of India's Digital Personal Data Protection Act, 2023: notice, a clear purpose, the least data we need, easy withdrawal, deletion, a grievance contact and breach notice. Its main duties apply from about May 2027, and we follow these principles now.</p>
       <h2>What we collect and why</h2>
       <ul>
         <li><b>Name, email and profile photo</b> (from Google sign-in or the email you type): to create your account and sign you in.</li>
         <li><b>Telegram chat ID</b>: given by Telegram when you connect our bot, used only to send the alerts you asked for. Disconnecting deletes it.</li>
         <li><b>Job preferences</b> (roles, skills, places, experience, time zone) and <b>the text of your resume</b>: to match jobs to you and, with AI credits, to write checks and tailored resumes. We store the extracted text, not the uploaded file.</li>
         <li><b>Activity</b> (matches, jobs you marked as applied or not for you, feedback): to improve your matches.</li>
-        <li><b>Payment records</b> (plan, amount, date, payment ID): to give you access and meet tax rules. Card and UPI details are entered on Razorpay's pages and never reach our servers.</li>
+        <li><b>Payment records</b> (plan, amount, date, receipt number, and the UPI or bank reference): to give you access and meet tax and accounts rules. Card details are entered on Razorpay's pages and never reach our servers.</li>
+        <li><b>Feature records</b>: which features you use, such as saving or applying to a job, linked to your account, to fix problems and improve the product. We do not record your IP address, your full browser details, web addresses with query strings, or free text. Turn this off in Settings at any time. Your browser's Do Not Track or Global Privacy Control setting also stops it.</li>
+        <li><b>Feedback you send</b>: your rating and comment. Quoting a comment publicly needs your separate, optional consent.</li>
+        <li><b>Error reports</b>: when the site fails, a page name and a short message with emails and tokens removed. They do not include your name or email.</li>
         <li><b>AI chat messages and AI results</b>: to answer you and to keep your credit balance correct.</li>
       </ul>
       <h2>Who else handles your data</h2>
@@ -93,18 +97,27 @@ export function Privacy() {
         <li><b>Razorpay</b>: payments.</li>
         <li><b>Telegram</b>: delivery of Telegram alerts to your chat, if you connect it.</li>
         <li><b>Our email delivery provider</b>: sign-in codes and email alerts.</li>
-        <li><b>Anthropic (Claude)</b>: only when you use AI features. The text you need checked, and the job posting for a tailored resume, are sent for that one request. Anthropic returns the result to us.</li>
-        <li><b>Our hosting provider</b>: the servers where the service runs. Some providers process data outside India.</li>
+        <li><b>Anthropic (the Claude AI service)</b>: only when you use AI features (resume check and Build Score, tailored resume, best-jobs pick, and Ask the team). For each request we send the resume text from your profile, your target role or your message, and, for a tailored resume, the job title, company and job description. For the best-jobs pick we send a short list of jobs from your matches. We do not send your name, email or account ID. Anthropic returns the result to us.</li>
+        <li><b>WhatsApp (Meta)</b>: only if you message us there. Their handling of messages is governed by their own terms.</li>
+        <li><b>Our hosting provider</b>: the servers where the service runs. Our servers are hosted in [COUNTRY: to be named before launch]. Some providers process data outside India.</li>
       </ul>
       <p>We do not sell your data, show ads, or share your details with employers. You apply to jobs yourself.</p>
       <h2>How long we keep it</h2>
-      <p>While your account is open. When you delete your account, your profile, resume text, matches and history are erased from our database straight away and from backups within 30 days. Payment records keep only the plan, amount, date and payment ID for as long as tax law requires.</p>
+      <ul>
+        <li><b>While your account is open</b>: your profile, resume text, matches, history and feedback.</li>
+        <li><b>Feature records</b>: 180 days, then deleted.</li>
+        <li><b>Server logs</b> (request, status and time, with no names, emails or tokens): 14 days. Web server access logs, which hold IP addresses, are rotated at 14 days.</li>
+        <li><b>Payment records</b> (receipts, amounts, dates, UPI or bank references): at least 8 years, because tax and accounts rules require it.</li>
+      </ul>
+      <p>When you delete your account, your profile, resume text, matches, feedback and feature records are erased from our database straight away and from backups within 30 days. Payment records are kept, but your name and email are removed from them. Only the amount, date, receipt number and reference remain.</p>
       <h2>Your choices and rights</h2>
       <ul>
         <li>See and change your answers in Settings and the profile editor.</li>
         <li>Download a copy of your data (a JSON file) from Settings.</li>
         <li>Delete your resume, or your whole account, in Settings.</li>
         <li>Switch off email or Telegram alerts at any time. Offers are off unless you turn them on.</li>
+        <li>Switch off feature records at any time in Settings. Turning it off stops new records.</li>
+        <li>Withdraw any optional consent, such as quoting your feedback, at any time.</li>
         <li>Raise a complaint with us (below). If we do not resolve it, you may complain to the Data Protection Board of India.</li>
       </ul>
       <h2>Security</h2>
@@ -112,7 +125,7 @@ export function Privacy() {
       <h2>Children</h2>
       <p>The service is for people aged 18 and above.</p>
       <h2>Contact</h2>
-      <p>Data and grievance contact: {b.officer}, {b.name}, {b.address}. Email: {b.email}.</p>
+      <p>Data and grievance contact: {b.officer}, {b.name}, {b.address}. Email: {b.email}. We acknowledge a complaint within 48 hours and aim to resolve it within one month. If a breach of personal data could harm you, we will tell you and the Data Protection Board of India, as the law requires.</p>
     </Doc>
   );
 }
@@ -122,23 +135,26 @@ export function Refunds() {
   const { config } = useAccount();
   return (
     <Doc title="Refund and Cancellation Policy">
-      <h2>The short version</h2>
+      <h2>The short version (WhatsApp and UPI payments)</h2>
       <ul>
-        <li>Refunds cover only the Basic plan price of {rupees(b.basic)}. AI credits are never refunded.</li>
-        <li>You can stop renewal at any time in Settings or on the plans page. You keep access until the period you paid for ends.</li>
+        <li>Full refund within 7 days of payment, if you have used no AI credits.</li>
+        <li>Used AI credits are not refundable. Launch licences are free, so there is nothing to refund.</li>
+        <li>Refunds go back only to the same UPI ID or bank account that paid, within 7 working days.</li>
         <li>Got a job? Tap "I got a job" in Settings and alerts and renewal stop straight away.</li>
       </ul>
-      <h2>The 7-day coverage refund</h2>
-      <p>If, in your first 7 days, we find no job in your chosen niche and locations scoring 6 out of 10 or more, we refund your first Basic payment in full on request. This applies once, to your first Basic payment.</p>
+      <h2>How to ask</h2>
+      <p>Message us on WhatsApp, or email {b.email} from your account email, with your order code and UPI reference. We check the payment and record the refund. Revoking access is not a refund on its own: when a refund is recorded, your access ends at the same time.</p>
+      <h2>Stopping a plan</h2>
+      <p>A plan paid by WhatsApp and UPI does not renew by itself, so there is nothing to stop. A card plan, when card payment opens, renews until you stop renewal in Settings or on the plans page. You keep access until the period you paid for ends.</p>
       <h2>If we stop covering a niche</h2>
       <p>If we later stop covering a niche we advertised to you, we refund that month's plan price for that niche.</p>
-      <h2>How to ask</h2>
-      <p>Email {b.email} from your account email, with the payment ID (shown in Plans and payment). Approved refunds go back to the original payment method, normally within 5 to 7 working days.</p>
       <h2>Not refunded</h2>
-      <p>AI credit packs, credits you have used, and months that have already started, except as set out above.</p>
+      <p>AI credit packs with used credits, and months that have already started, except as set out above.</p>
       <h2>Failed or duplicate payments</h2>
-      <p>If you were charged twice, or charged after you had stopped renewal, we return the extra amount. If a renewal fails, your plan ends and nothing is owed.</p>
-      <p className="hx-hint">{config?.refund.text}</p>
+      <p>If you were charged twice, we return the extra amount to the same account that paid.</p>
+      <h2>Complaints</h2>
+      <p>Grievance officer: {b.officer}. We acknowledge your complaint within 48 hours and aim to resolve it within one month.</p>
+      <p className="hx-hint">{config?.manualPay?.refundPolicy ?? "The refund rule above applies to WhatsApp and UPI payments."}</p>
       <h2>Contact</h2>
       <p>{b.name}, {b.address}. Email: {b.email}.</p>
     </Doc>

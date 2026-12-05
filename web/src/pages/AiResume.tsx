@@ -36,10 +36,15 @@ export default function AiResume() {
     api.matches("new").then((r) => setMatches(r.matches)).catch(() => setMatches([]));
   }, []);
 
+  // Only ask for a saved tailored resume when the list says one exists. The server answers 404 for a job with none,
+  // which showed as an untraced error in the browser console during the walkthrough.
+  // Not in the "new" list (for example a saved job): ask once, since the list cannot say.
+  const listed = matches?.find((m) => m.id === matchId);
+  const mayHaveTailor = !!matchId && matches !== null && (listed ? listed.tailored : true);
   useEffect(() => {
-    if (!matchId) { setTailored(null); return; }
+    if (!matchId || !mayHaveTailor) { setTailored(null); return; }
     api.tailored(matchId).then((t) => setTailored(t)).catch(() => setTailored(null));
-  }, [matchId]);
+  }, [matchId, mayHaveTailor]);
 
   if (!account || !config) return <AppFrame variant="wide"><Loading label="Loading AI" /></AppFrame>;
 

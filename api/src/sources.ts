@@ -131,6 +131,21 @@ const himalayas: Connector = async () => {
   });
 };
 
+/**
+ * A job's apply link from a third-party feed. Only http and https are kept: a javascript: or data: link would run
+ * in the app's own origin when clicked. Anything else becomes "" (the page then shows the job without a link).
+ */
+export function safeJobUrl(u: unknown): string {
+  if (typeof u !== "string") return "";
+  const t = u.trim();
+  try {
+    const p = new URL(t);
+    return p.protocol === "https:" || p.protocol === "http:" ? t : "";
+  } catch {
+    return "";
+  }
+}
+
 export const CONNECTORS: Record<string, Connector> = { greenhouse, lever, ashby, smartrecruiters, recruitee, workable, remotive, jobicy, himalayas };
 export const SOURCE_KINDS = Object.keys(CONNECTORS);
 

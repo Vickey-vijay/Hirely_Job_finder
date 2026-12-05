@@ -79,6 +79,9 @@ export default function Login() {
           <input type="checkbox" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setError(""); }} />
           <span>I agree to the <Link to="/terms" className="hx-link">Terms</Link> and <Link to="/privacy" className="hx-link">Privacy Policy</Link> (version {TERMS_VERSION}).</span>
         </label>
+        <p className="hx-hint">
+          We also record which features you use, linked to your account, to improve the product. We keep it 180 days and never sell it. You can turn it off any time in Settings. It is off if your browser asks not to be tracked.
+        </p>
 
         {step === "choose" ? (
           <>
@@ -104,6 +107,7 @@ export default function Login() {
                 <button type="submit" className={`hx-press hx-pill block ${busy ? "is-busy" : ""}`} disabled={busy || !email || !agreed}>
                   {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Sending" : "Email me a code"}
                 </button>
+                {!agreed && <p className="hx-hint" style={{ textAlign: "center" }}>Tick the box above to continue.</p>}
               </form>
             )}
             {nothingOn && <p className="hx-notice">Sign-in is not switched on yet. The site owner needs to add a Google client ID or an email service.</p>}

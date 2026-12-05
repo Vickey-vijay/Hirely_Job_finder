@@ -7,6 +7,15 @@ export type Challenge = { id: string; codeHash: string; attempts: number };
 type UserRow = User;
 const COLS = 'id, email, name, picture, is_admin as "isAdmin", session_version as "sessionVersion"';
 
+/**
+ * A starting display name from an email address: letters only from the part before @ ("qa.user.1796491157" gives
+ * "qa user"). The raw handle is never shown on every page. Onboarding and Settings let the person change it.
+ */
+export function displayNameFromEmail(email: string): string {
+  const letters = email.split("@")[0].replace(/[^A-Za-z\s]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  return letters.length >= 2 ? letters : "Friend";
+}
+
 /** Thrown when a Google account tries to sign in to an email that is already linked to a different Google account. */
 export class GoogleAccountConflict extends Error {
   constructor() { super("google_account_conflict"); }
@@ -60,7 +69,7 @@ export function createStore(db: Db) {
            terms_accepted_at = coalesce(users.terms_accepted_at, excluded.terms_accepted_at),
            last_login_at = now()
          returning ${COLS}`,
-        [email, email.split("@")[0], termsVersion],
+        [email, displayNameFromEmail(email), termsVersion],
       ))!;
     },
 

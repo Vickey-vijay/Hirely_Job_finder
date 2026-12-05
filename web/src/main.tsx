@@ -5,18 +5,24 @@ import App from "./App";
 import { AuthProvider } from "./auth";
 import { AccountProvider } from "./account";
 import { AppProvider } from "./components/app";
+import { AppBoundary } from "./components/launch";
+import { installErrorReporting } from "./telemetry";
 import "./design/system.css";
+
+installErrorReporting();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <AccountProvider>
-          <AppProvider>
-            <App />
-          </AppProvider>
-        </AccountProvider>
-      </AuthProvider>
-    </BrowserRouter>
+    <AppBoundary>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AuthProvider>
+          <AccountProvider>
+            <AppProvider>
+              <App />
+            </AppProvider>
+          </AccountProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </AppBoundary>
   </React.StrictMode>
 );

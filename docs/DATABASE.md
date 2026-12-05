@@ -14,7 +14,7 @@ Leave `DATABASE_URL` empty in `api/.env`. In development the API uses an embedde
 | `users` | person | email (unique, lowercase), name, picture, `google_sub`, `is_admin` |
 | `email_challenges` | emailed sign-in code | only a keyed hash of the code is stored; 10-minute expiry, single use |
 | `profiles` | person | phone, WhatsApp consent and when it was given (`opt_in_at`), roles, skills, cities, experience, resume **text** (the file is never stored), alert switches, `got_job_at` |
-| `subscriptions` | purchase | `plan` (starter / plus / pro), `provider` (razorpay_subscription / razorpay_pass / mock), `provider_ref` (Razorpay id), `status` (created / active / halted / cancelled / expired / replaced), `cancel_at_period_end`, period start and end |
+| `subscriptions` | purchase | `plan` (basic / plus), `provider` (razorpay_subscription / razorpay_pass / mock), `provider_ref` (Razorpay id), `status` (created / active / halted / cancelled / expired / replaced), `cancel_at_period_end`, period start and end |
 | `payments` | captured payment | Razorpay payment id (unique), amount in paise |
 | `webhook_events` | webhook already handled | makes replays harmless |
 | `sources` | job source | `kind` (greenhouse, lever, ashby, smartrecruiters, recruitee, workable, adzuna, remotive, jobicy, himalayas), `token` (board name or search phrase), `enabled`, `interval_min`, health fields |

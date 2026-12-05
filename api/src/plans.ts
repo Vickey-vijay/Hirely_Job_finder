@@ -36,7 +36,8 @@ export const PLANS: Record<PlanId, Plan> = {
 };
 
 export const PLAN_ORDER: PlanId[] = ["basic", "plus"];
-export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && v in PLANS;
+// Object.hasOwn, not `in`: "constructor" and other prototype keys must not count as plans.
+export const isPlanId = (v: unknown): v is PlanId => typeof v === "string" && Object.hasOwn(PLANS, v);
 export const planRank = (p: PlanId) => PLAN_ORDER.indexOf(p);
 
 /** Morning summary: 09:00 in the user's own time zone. */

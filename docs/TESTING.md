@@ -116,6 +116,96 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | 8.8 | Press "I got a job" and "Keep it" | Nothing changes |
 | 8.9 | Use a test account: press "Delete my account", type DELETE, confirm | You are signed out and sent to the home page. Signing in again starts a new account |
 
+## 8A. Home dashboard
+
+| # | Step | Expected result |
+|---|---|---|
+| 8A.1 | Open Home (the first rail item) after sign-in | Hi, [first name]. Four counts (new, today, strong matches, saved, applied). The 7-day bar chart and "Your top matches" list |
+| 8A.2 | Press a top match | It opens in Jobs with that job selected |
+| 8A.3 | Look at the setup checklist | Each line ticks when done (roles, resume, skills). Pressing a line opens Profile |
+| 8A.4 | With no matches yet | A plain message says matches appear here, not a blank panel |
+| 8A.5 | Check the page at 375 px | Tiles stack two to a row. No sideways scrolling |
+
+## 8B. Profile
+
+| # | Step | Expected result |
+|---|---|---|
+| 8B.1 | Open Profile from the avatar or the rail | Your name, headline, experience, resume, roles, skills and places are shown in editable fields |
+| 8B.2 | Type a headline and press Save | A message confirms. Reloading keeps the change |
+| 8B.3 | Leave the Expected salary blank and save | Saves. A hint says salary does not filter matches yet |
+| 8B.4 | Choose a file with the Replace resume button | The file picker shows the pill "Choose file" style and the file name, not the browser default grey box |
+| 8B.5 | Upload a PDF over 5 MB | A plain message says the file is over 5 MB |
+| 8B.6 | Click a field and look at its border | Every text box has a visible border, including on white and grey cards |
+
+## 8C. Saved jobs
+
+| # | Step | Expected result |
+|---|---|---|
+| 8C.1 | On Jobs, press the save control on a job | A message says Saved. Find it in the Saved tab |
+| 8C.2 | Open the Saved tab | The saved job is listed. Empty lists show a clear message |
+| 8C.3 | Unsave the job in Saved | It leaves the list with a message |
+| 8C.4 | Open AI Resume with a saved job | The job appears in the picker. With no tailored resume yet, nothing is requested for it and no error shows in the browser console |
+
+## 8D. Pay by WhatsApp and UPI (India only, while card payment is off)
+
+| # | Step | Expected result |
+|---|---|---|
+| 8D.1 | Open Plans from India | A section "Pay by WhatsApp and UPI" is shown. Nothing is pre-selected. No checkbox to tick |
+| 8D.2 | Choose Basic, press "Get my payment code" | A code like GMD-XXXXXX, the UPI ID, the price "Rs 99, no extra charges" and the refund rule appear |
+| 8D.3 | Press Copy next to the code and the UPI ID | A message says it was copied. The text is in the clipboard |
+| 8D.4 | Press "Open WhatsApp" | WhatsApp opens in a new tab with a message that carries the order code |
+| 8D.5 | Read the seller block | Seller name, address, email and grievance officer are shown. Paid to is shown |
+| 8D.6 | Open Plans from outside India (or on a test account abroad) | The section says it is for India only. No code is issued |
+| 8D.7 | Choose "AI pack" before a plan is active | The option is disabled with a note that a plan comes first |
+| 8D.8 | After a payment is switched on by the owner | Plans shows "Manual plan, does not renew, ends on <date>" under Renewal |
+
+## 8E. Launch licence
+
+| # | Step | Expected result |
+|---|---|---|
+| 8E.1 | Open Plans and look at "Have a launch licence?" | A code box with a visible border. No card is asked for |
+| 8E.2 | Type a wrong code and press Redeem | "That code is not valid." The same message for used, expired and turned-off codes |
+| 8E.3 | Redeem a valid code | "Launch licence, free, ends <date>" is shown. The plan appears in your rail |
+| 8E.4 | Try a second code on the same account | "This account already has a launch licence. One licence per account." |
+| 8E.5 | Try more than 5 wrong codes in an hour | "Too many tries. Please wait an hour and try again." |
+
+## 8F. Receipts
+
+| # | Step | Expected result |
+|---|---|---|
+| 8F.1 | Open Plans, then "Open my receipts" | The Receipts list opens with newest first. Empty state explains a receipt appears after a payment |
+| 8F.2 | Open a receipt | Receipt number, date in IST, account email, item, amount "Rs 99, no extra charges", method, reference, Paid to, refund rule and status are shown |
+| 8F.3 | Look at the wording | The page does not say "tax invoice" and shows no GST number |
+| 8F.4 | Press Print | The browser print dialog opens |
+| 8F.5 | Open another person's receipt address | "We could not find that." No details appear |
+
+## 8G. Feedback
+
+| # | Step | Expected result |
+|---|---|---|
+| 8G.1 | Press the Feedback button (bottom right; above the bottom bar on phones) | A dialog opens with five rating buttons. Send is off until you pick a rating |
+| 8G.2 | Pick 4, write a comment, leave "You may quote" unticked, press Send | "Thank you. Your feedback is sent." The dialog closes |
+| 8G.3 | Send six reviews in one hour | "You have sent a few reviews already. Thank you. Please try again later." |
+| 8G.4 | Type past 1,000 characters | The text stops at 1,000 and the counter shows 1000/1000 |
+| 8G.5 | Check the quote box | It is off when the dialog opens. Nothing is pre-ticked anywhere |
+
+## 8H. Analytics switch and sign-up notice
+
+| # | Step | Expected result |
+|---|---|---|
+| 8H.1 | Open the sign-in page | Under the terms box, a short note says we record which features you use, for 180 days, and that Settings turns it off |
+| 8H.2 | Settings, "Usage analytics" | The switch matches its state. It is on by default |
+| 8H.3 | Turn it off | A message confirms. Turn it on again and the message changes |
+| 8H.4 | With Do Not Track or Global Privacy Control on in the browser | A line says nothing is recorded while that setting is on |
+| 8H.5 | Settings, "Delete my account" | The text says payment records are kept for 8 years with your name and email removed, and feedback is deleted |
+
+## 8I. Errors shown to the person
+
+| # | Step | Expected result |
+|---|---|---|
+| 8I.1 | Anything that fails on a page (you may not see it) | The page shows a plain message or a Reload button. Nothing crashes to a white screen |
+| 8I.2 | Check the browser console | No "404" for a job that has no tailored resume (see 8C.4) |
+
 ## 9. Phone checks (any phone or a browser at 375 px wide)
 
 | # | Step | Expected result |
@@ -129,8 +219,18 @@ For testers. You do not need to pay anything to test. Work down the list, mark e
 | # | Step | Expected result |
 |---|---|---|
 | 10.1 | Open Admin as a non-admin | You are sent to Jobs |
-| 10.2 | Open Admin as the owner | Overview, AI spend, niche requests and sources show |
-| 10.3 | Press "Mark added" and confirm | A message says whether the person was emailed |
+| 10.2 | Open Admin as the owner | Tabs show: Overview, Grant and payments, Licences, Feedback, Analytics, Errors, Audit, Niches and sources. The tab stays when you reload (it is in the address) |
+| 10.3 | Niches and sources: press "Mark added" and confirm | A message says whether the person was emailed |
+| 10.4 | Grant and payments: look up a test account | Plan, end date, AI credits and the ledger rows show |
+| 10.5 | Grant: fill the form and press "Review and confirm" | A dialog shows email, product, days and amount. Grant stays off until you type the email exactly |
+| 10.6 | Grant with method "Cash" | Cash is not offered in the list |
+| 10.7 | Grant with UPI and a reference that is not 12 digits | A plain message asks for the 12-digit reference. Nothing is granted |
+| 10.8 | Licences: make a batch of codes | The dialog states the count, days, credits and the time. After confirming, the codes show once with a warning. "Download CSV" saves a file. Clearing the screen hides the codes |
+| 10.9 | Licences: type more than 50 labels | The button stays off |
+| 10.10 | Feedback: the list and CSV | Rows show rating, comment, page, quote consent and free access. The CSV downloads |
+| 10.11 | Analytics: the numbers | Totals, active users, signups per day, funnel, features, plan mix and revenue show as tables and numbers. No chart |
+| 10.12 | Errors and Audit | Errors show the scrubbed message and the request id. Audit shows each grant, revoke, refund and licence action |
+| 10.13 | Sign in as a non-admin and open /admin | You are sent to Jobs |
 
 ## How to report a bug
 

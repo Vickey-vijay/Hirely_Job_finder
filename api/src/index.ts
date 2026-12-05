@@ -10,6 +10,7 @@ import { createLlm } from "./llm.js";
 import { createNotifier } from "./notify.js";
 import { createPipeline } from "./pipeline.js";
 import { seedSources } from "./seed.js";
+import { startRetention } from "./launch/analytics.js";
 
 let cfg;
 try {
@@ -72,6 +73,8 @@ const server = app.listen(cfg.port, "127.0.0.1", () => {
   console.log(`  payments: ${cfg.billingMode} | telegram: ${cfg.telegram ? "on" : "off"} | ai: ${cfg.llm ? cfg.llm.model : "off"} | email: ${mailer.enabled ? "on" : "off"} | google: ${cfg.googleClientId ? "on" : "off"}`);
 });
 pipeline.start();
+// Daily cleanup of old analytics, errors and attempts (one in-process timer, runs at startup too).
+const stopRetention = startRetention(db);
 
 // Tells Telegram where the webhook is. A failure is logged; the API keeps running.
 if (cfg.telegram) {
@@ -80,6 +83,6 @@ if (cfg.telegram) {
     .catch((e: Error) => console.error("telegram: could not set the webhook:", e.message));
 }
 
-const shutdown = () => { pipeline.stop(); server.close(() => db.close().finally(() => process.exit(0))); };
+const shutdown = () => { stopRetention(); pipeline.stop(); server.close(() => db.close().finally(() => process.exit(0))); };
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

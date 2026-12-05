@@ -161,7 +161,7 @@ export default function Profile() {
               <div className="hx-field">
                 <span>Resume</span>
                 <p className="hx-hint">{account.profile.hasResume ? `${account.profile.resumeFilename ?? "Resume"}, uploaded ${account.profile.resumeUploadedAt ? fmtDate(account.profile.resumeUploadedAt) : ""}` : "No resume yet."}</p>
-                <input className="hx-input" type="file" aria-label={account.profile.hasResume ? "Replace resume" : "Upload resume"} disabled={uploading}
+                <input className="hx-input hx-file" type="file" aria-label={account.profile.hasResume ? "Replace resume" : "Upload resume"} disabled={uploading}
                   accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
                 <span className="hx-hint">{uploading ? "Reading your resume" : "PDF, DOCX or TXT, up to 5 MB. A new file replaces the old one. It does not change your other fields."}</span>

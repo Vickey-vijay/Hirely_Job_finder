@@ -5,7 +5,7 @@ import { LIVE_SQL } from "./billing.js";
 import { resolveLocation, type Scope } from "./geo.js";
 import { detectJobType, scoreMatch, type JobType, type LookingFor, type MatchJob, type MatchProfile } from "./match.js";
 import { PLANS, STORE_MIN_SCORE, type PlanId } from "./plans.js";
-import { fetchSource, type RawJob, type SourceRow } from "./sources.js";
+import { fetchSource, safeJobUrl, type RawJob, type SourceRow } from "./sources.js";
 import type { Notifier } from "./notify.js";
 
 /**
@@ -91,7 +91,7 @@ export function createPipeline(cfg: Config, db: Db, billing: Billing, notifier: 
         [sourceId,
           c.map((x) => x.j.externalId.slice(0, 200)), c.map((x) => x.j.company.slice(0, 200)), c.map((x) => x.j.title.slice(0, 300)), c.map((x) => x.j.location.slice(0, 300)),
           c.map((x) => x.j.remote), c.map((x) => x.geo.countries.join(",")), c.map((x) => x.geo.scope), c.map((x) => x.jobType),
-          c.map((x) => x.j.url.slice(0, 1000)), c.map((x) => x.j.description), c.map((x) => x.j.salary ?? null), c.map((x) => x.j.postedAt ?? null)]);
+          c.map((x) => safeJobUrl(x.j.url).slice(0, 1000)), c.map((x) => x.j.description), c.map((x) => x.j.salary ?? null), c.map((x) => x.j.postedAt ?? null)]);
       fresh.push(...rows.filter((r) => r.inserted));
     }
     return fresh;
@@ -181,7 +181,8 @@ export function createPipeline(cfg: Config, db: Db, billing: Billing, notifier: 
       await notifier.runDigests();
       if (ticks % 10 === 0) {
         await billing.expireEnded();
-        await db.query("delete from jobs where not active and last_seen_at < now() - interval '30 days'");
+        // Keep any job someone was matched to: matches and tailored resumes cascade-delete with the job.
+        await db.query("delete from jobs where not active and last_seen_at < now() - interval '30 days' and not exists (select 1 from matches m where m.job_id = jobs.id)");
         await db.query("update jobs set active = false where active and last_seen_at < now() - interval '10 days'");
         await db.query("delete from webhook_events where received_at < now() - interval '60 days'");
         await db.query("delete from email_challenges where created_at < now() - interval '2 days'");

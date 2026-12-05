@@ -8,6 +8,9 @@ import type { Config } from "./config.js";
 import type { Mailer } from "./mailer.js";
 import { GoogleAccountConflict, type Profile, type Store, type User } from "./store.js";
 import { mountProduct, type ProductDeps } from "./routes.js";
+import { mountLaunch, publicPageCounter, recordSignup } from "./launch/routes.js";
+import { recordServerError, requestLogger } from "./launch/observe.js";
+import { optedOutByBrowser } from "./launch/analytics.js";
 import { TERMS_VERSION } from "./legal.js";
 
 export const COOKIE = "hirely_session";
@@ -39,9 +42,12 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
   const app = express();
   app.disable("x-powered-by");
   if (cfg.production) app.set("trust proxy", 1); // behind nginx: use the real client IP for rate limits
+  app.use(requestLogger()); // X-Request-Id on every response, one JSON log line per request (no bodies, no query strings)
   app.use(helmet());
   // Webhook signatures are checked against the exact bytes received, so those routes get the raw body.
   app.use("/api/webhooks", express.raw({ type: "*/*", limit: "1mb" }));
+  // Browser error reports are capped at 4 KB. This runs before the general parser, which then skips the request.
+  app.use("/api/client-errors", express.json({ limit: "4kb" }));
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
 
@@ -82,10 +88,14 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     return undefined;
   };
 
+  const db = product?.db;
+  // Sign-up is an analytics event: it is skipped when the browser sends Do Not Track or Sec-GPC.
+  const onNewAccount = (userId: string, req: Request) => {
+    if (db && !optedOutByBrowser({ dnt: req.get("dnt"), gpc: req.get("sec-gpc") })) void recordSignup(db, userId);
+  };
+
   const hashCode = (email: string, code: string) =>
     createHmac("sha256", cfg.jwtSecret).update(`${email}:${code}`).digest("hex");
-
-  app.get("/api/health", (_req, res) => { res.json({ ok: true }); });
 
   // ---- Google ----
   app.post("/api/auth/google", limiter, originGuard, async (req, res) => {
@@ -112,6 +122,7 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
       throw e;
     }
     startSession(res, user);
+    onNewAccount(user.id, req);
     res.json({ user: publicUser(user) });
   });
 
@@ -167,6 +178,7 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     await store.consumeChallenge(ch.id); // single use
     const user = await store.upsertFromEmail(email, TERMS_VERSION);
     startSession(res, user);
+    onNewAccount(user.id, req);
     res.json({ user: publicUser(user) });
   });
 
@@ -192,11 +204,24 @@ export function createApp({ cfg, store, mailer, verifyGoogle, product }: Deps) {
     res.status(401).json({ error: "unauthenticated" });
   };
 
-  if (product) mountProduct(app, { ...product, cfg, emailLogin: mailer.enabled, mailer }, { requireUser, originGuard, limiter });
+  if (product) {
+    app.use("/api/public/config", publicPageCounter(product.db));
+    mountProduct(app, { ...product, cfg, emailLogin: mailer.enabled, mailer }, { requireUser, originGuard, limiter });
+    mountLaunch(app, {
+      cfg, db: product.db, requireUser, originGuard,
+      currentUser: async (req) => { const u = await sessionUser(req); return u ? { id: u.id, email: u.email, isAdmin: isAdmin(u) } : undefined; },
+    }, { requireUser, originGuard });
+  } else {
+    // Without the product layer (login tests), health still answers so uptime checks work.
+    app.get("/api/health", async (_req, res) => { res.json({ ok: true, db: "none" }); });
+  }
 
-  // Express 5 forwards async errors here, so a DB hiccup returns 500 instead of hanging.
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    console.error(err);
+  // Express 5 forwards async errors here, so a DB hiccup returns 500 instead of hanging. Malformed or oversized
+  // bodies keep their 4xx status. The error is logged with the request id, scrubbed, and kept in error_events.
+  app.use((err: Error & { status?: number; type?: string }, req: Request, res: Response, _next: NextFunction) => {
+    const status = err.status && err.status >= 400 && err.status < 500 ? err.status : 500;
+    void recordServerError(db, err, res.locals.requestId as string | undefined, req.route?.path ? String(req.route.path) : "(unmatched)", status);
+    if (status !== 500) { res.status(status).json({ error: err.type === "entity.too.large" ? "payload_too_large" : "bad_request" }); return; }
     res.status(500).json({ error: "server_error" });
   });
 

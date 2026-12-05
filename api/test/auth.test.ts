@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { migrate, type Db } from "../src/db.js";
+import { migrate, pgliteTransaction, type Db } from "../src/db.js";
 import { createStore } from "../src/store.js";
 import { withTerms } from "./helpers.js";
 
@@ -22,6 +22,7 @@ async function start() {
     async query<T>(sql: string, params?: unknown[]) { return (await pg.query<T>(sql, params)).rows as T[]; },
     async exec(sql) { await pg.exec(sql); },
     close: () => pg.close(),
+    transaction: (fn) => pgliteTransaction(pg, fn),
   };
   await migrate(db);
   const sent: { to: string; code: string }[] = [];

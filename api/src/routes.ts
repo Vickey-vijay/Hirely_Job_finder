@@ -21,6 +21,8 @@ import type { Llm } from "./llm.js";
 import type { Mailer } from "./mailer.js";
 import type { User } from "./store.js";
 import { mountRelaunch } from "./routes-relaunch.js";
+import { optedOutByBrowser, recordEvent, recordOnce } from "./launch/analytics.js";
+import { anonymiseLedger, refundPolicyText } from "./launch/money.js";
 
 /** Resume uploads per person per 24 hours. Every attempt counts, including files that fail to read. */
 const RESUME_UPLOADS_PER_DAY = 5;
@@ -88,6 +90,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       googleClientId: cfg.googleClientId,
       emailLogin: deps.emailLogin,
       whatsapp: "coming soon",
+      // Manual pay (WhatsApp + UPI) while Razorpay KYC is pending. Hidden on the server for people outside India.
+      manualPay: { enabled: cfg.manualPay.enabled, whatsappNumber: cfg.manualPay.whatsappNumber, upiId: cfg.manualPay.upiId, refundPolicy: refundPolicyText, payeeName: cfg.payeeName },
       telegram: { enabled: notifier.telegram.enabled, botUsername: notifier.telegram.botUsername },
       ai: !!llm,
       supportEmail: cfg.supportEmail,
@@ -145,6 +149,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     if (salary !== null) await db.query("update profiles set expected_salary = $2, salary_currency = $3 where user_id = $1", [u.id, salary, salaryCurrency(homeCountry)]);
     // The step-by-step set-up reads its saved answers first, so they must follow what was just saved here.
     await syncAnswers(db, u.id);
+    // Onboarding is analytics: skipped when the browser sends Do Not Track or Sec-GPC.
+    if (roles.length > 0 && locations.length > 0 && !optedOutByBrowser({ dnt: req.get("dnt"), gpc: req.get("sec-gpc") })) void recordOnce(db, u.id, "onboarding_complete").catch(() => {});
     // A changed profile makes old unsent matches stale: drop them and score again. Saved jobs are kept.
     await db.query("delete from matches where user_id = $1 and notified_at is null and status = 'new' and not saved", [u.id]);
     void pipeline.backfillUser(u.id).catch((e) => console.error("backfill failed:", e));
@@ -164,6 +170,8 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     let text: string;
     try { text = await extractResumeText(f.buffer, f.originalname); }
     catch (e) {
+      // Only a successful read counts toward the daily allowance: give the slot back.
+      await db.query("delete from resume_uploads where id = $1", [slot[0].id]);
       const msg = (e as Error).message;
       if (msg === "extract_timeout") { res.status(503).json({ error: "extract_timeout" }); return; }
       res.status(400).json({ error: RESUME_ERRORS.includes(msg) ? msg : "unreadable_file" });
@@ -256,7 +264,13 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.delete("/api/account", ...write, async (req, res) => {
     const u = U(req);
     try { await billing.cancel(u.id, "account_deleted"); } catch (e) { console.error("cancel on delete failed:", e); res.status(502).json({ error: "cancel_failed" }); return; }
-    await db.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications, credits, chat
+    // Payment ledger rows are kept for 8 years (books of account) but lose the person's id and email.
+    // One transaction: if the final delete fails, nothing is anonymised and the account is intact.
+    await db.transaction(async (tx) => {
+      await anonymiseLedger(tx, u.id);
+      await tx.query("update launch_codes set redeemed_by = null where redeemed_by = $1", [u.id]);
+      await tx.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications, credits, chat, events, feedback
+    });
     res.clearCookie("hirely_session", { path: "/" });
     res.status(204).end();
   });
@@ -327,6 +341,10 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
     const feedback = ["good", "bad"].includes(String(b.feedback)) ? String(b.feedback) : null;
     const row = await one("update matches set status = coalesce($3, status), feedback = coalesce($4, feedback), saved = coalesce($5::boolean, saved) where id = $1 and user_id = $2 returning id", [req.params.id, U(req).id, status, feedback, saved]);
     if (!row) { res.status(404).json({ error: "not_found" }); return; }
+    // Product events (job data), counted per person. Respects the Settings switch.
+    if (status === "applied") void recordEvent(db, U(req).id, "job_applied").catch(() => {});
+    if (status === "dismissed") void recordEvent(db, U(req).id, "job_not_for_me").catch(() => {});
+    if (saved === true) void recordEvent(db, U(req).id, "job_saved").catch(() => {});
     res.json({ ok: true });
   });
 

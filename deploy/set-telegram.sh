@@ -6,7 +6,8 @@ set -euo pipefail
 
 BOT=${1:-}
 [[ "$BOT" =~ ^[A-Za-z0-9_]{5,32}$ ]] || { echo "Usage: bash deploy/set-telegram.sh your_bot_username" >&2; exit 1; }
-SERVER=${SERVER:-ubuntu@35.226.195.159}
+SERVER=${SERVER:-}
+[ -n "$SERVER" ] || { echo "Set SERVER to user@host of the server first (there is no default)." >&2; exit 1; }
 KEY=${SSH_KEY:-$HOME/.ssh/ssh-key.key}
 
 read -r -s -p "Paste the bot token from BotFather and press Enter (it stays hidden): " TOKEN

@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../src/app.js";
 import { createBilling } from "../src/billing.js";
 import { loadConfig, type Config } from "../src/config.js";
-import { migrate, type Db } from "../src/db.js";
+import { migrate, pgliteTransaction, type Db } from "../src/db.js";
 import { createNotifier } from "../src/notify.js";
 import { createPipeline } from "../src/pipeline.js";
 import { createStore } from "../src/store.js";
@@ -39,6 +39,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}, opts: 
     async query<T>(sql: string, params?: unknown[]) { return (await pg.query<T>(sql, params)).rows as T[]; },
     async exec(sql) { await pg.exec(sql); },
     close: () => pg.close(),
+    transaction: (fn) => pgliteTransaction(pg, fn),
   };
   await migrate(db);
   const mails: Mail[] = [];

@@ -11,6 +11,7 @@ import AiResume from "./pages/AiResume";
 import Ask from "./pages/Ask";
 import Profile from "./pages/Profile";
 import Plans from "./pages/Plans";
+import { ReceiptList, ReceiptView } from "./pages/Receipts";
 import Settings from "./pages/Settings";
 import Admin from "./pages/Admin";
 import About from "./pages/About";
@@ -46,6 +47,8 @@ export default function App() {
       <Route path="/ai" element={<Private><AiResume /></Private>} />
       <Route path="/ask" element={<Private><Ask /></Private>} />
       <Route path="/plans" element={<Private onboarded={false}><Plans /></Private>} />
+      <Route path="/receipts" element={<Private onboarded={false}><ReceiptList /></Private>} />
+      <Route path="/receipts/:id" element={<Private onboarded={false}><ReceiptView /></Private>} />
       <Route path="/settings" element={<Private onboarded={false}><Settings /></Private>} />
       <Route path="/admin" element={<Private admin><Admin /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />

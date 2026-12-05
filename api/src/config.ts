@@ -25,6 +25,15 @@ export type Config = {
   llm?: { apiKey: string; model: string; usdInr: number };
   ingestEnabled: boolean;
   business: { name: string; contactEmail: string; supportUpi: string; grievanceName: string; address: string };
+  /**
+   * Manual payments (WhatsApp + UPI) while Razorpay is not live. Enabled only when PAY_WHATSAPP is set and
+   * Razorpay is not configured. India-only is enforced per person on the server.
+   */
+  manualPay: { enabled: boolean; whatsappNumber: string; upiId: string };
+  /** Legal name of the founder shown as "Paid to" on receipts (PAYEE_LEGAL_NAME). */
+  payeeName: string;
+  /** Global AI spend cap per day in rupees (AI_DAILY_CAP_RS, default 300). Once reached, AI pauses until midnight IST. */
+  aiDailyCapRs: number;
 };
 
 /**
@@ -99,6 +108,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const usdInr = v("AI_USD_INR") ? Number(v("AI_USD_INR")) : 90;
   if (!Number.isFinite(usdInr) || usdInr <= 0) problems.push("AI_USD_INR must be a positive number (default 90)");
 
+  // ---- Manual payments (WhatsApp + UPI) while Razorpay KYC is pending ----
+  const payWhatsapp = v("PAY_WHATSAPP").replace(/[\s+]/g, "");
+  const payUpi = v("PAY_UPI_ID");
+  const payeeName = v("PAYEE_LEGAL_NAME");
+  const manualOn = !!payWhatsapp && !razorpay;
+  if (payWhatsapp && !/^\d{10,15}$/.test(payWhatsapp)) problems.push("PAY_WHATSAPP must be digits with the country code, for example 919876543210");
+  if (payUpi && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z]{2,64}$/.test(payUpi)) problems.push("PAY_UPI_ID must look like name@bank");
+  if (manualOn) {
+    // Consumer Protection (E-Commerce) Rules 2020: seller name, address, contact and grievance officer must be visible before taking money.
+    const missing = [!payeeName && "PAYEE_LEGAL_NAME", !v("BUSINESS_ADDRESS") && "BUSINESS_ADDRESS", !v("CONTACT_EMAIL") && "CONTACT_EMAIL", !v("GRIEVANCE_NAME") && "GRIEVANCE_NAME"].filter(Boolean);
+    if (missing.length) problems.push("PAY_WHATSAPP is set, so these are required (seller and grievance details): " + missing.join(", "));
+  }
+  const aiDailyCapRs = v("AI_DAILY_CAP_RS") ? Number(v("AI_DAILY_CAP_RS")) : 300;
+  if (!Number.isFinite(aiDailyCapRs) || aiDailyCapRs <= 0) problems.push("AI_DAILY_CAP_RS must be a positive number (default 300)");
+
   const allowedOrigins = (v("ALLOWED_ORIGINS") || "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean);
   if (problems.length) throw new Error("Config error:\n - " + problems.join("\n - "));
 
@@ -124,5 +148,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       grievanceName: v("GRIEVANCE_NAME"),
       address: v("BUSINESS_ADDRESS"),
     },
+    manualPay: { enabled: manualOn, whatsappNumber: manualOn ? payWhatsapp : "", upiId: manualOn ? payUpi : "" },
+    payeeName,
+    aiDailyCapRs,
   };
 }
