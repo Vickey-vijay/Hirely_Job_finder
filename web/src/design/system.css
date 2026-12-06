@@ -236,3 +236,15 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
 
 @media print { .top, .app-nav, .foot, .hx-toast, .no-print { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Mascot companion: floats above the page, can be dragged, never blocks reading (small, and ignores keyboard focus). */
+.pet-companion { position: fixed; z-index: 40; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; filter: drop-shadow(0 4px 8px rgba(0,0,0,.18)); transition: transform .15s ease; }
+.pet-companion svg { display: block; overflow: visible; }
+.pet-companion:hover { transform: scale(1.06); }
+.pet-companion.drag { cursor: grabbing; transform: scale(1.14) rotate(-6deg); transition: none; }
+.pet-companion.happy .pet-body { animation: pet-hop .6s ease; transform-origin: 50% 90%; }
+.pet-companion.idle .pet-body { animation: pet-bob 4s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes pet-hop { 0% { transform: translateY(0) scale(1,1); } 25% { transform: translateY(-16px) scale(.95,1.08); } 55% { transform: translateY(0) scale(1.1,.9); } 100% { transform: translateY(0) scale(1,1); } }
+@keyframes pet-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .pet-companion, .pet-companion .pet-body { animation: none !important; transition: none !important; } }
+@media print { .pet-companion { display: none; } }

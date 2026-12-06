@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText, fmtDate, type Match, type ResumeCheck } from "../api";
 import { useAccount } from "../account";
+import { AI_SOON, AI_TOOLS_LIVE } from "../features";
 import { AppFrame, CreditsLine, ErrorLine, Loading, useApp } from "../components/app";
 
 const SCORE_LABELS: [keyof ResumeCheck["subscores"], string][] = [["match", "Fit to the role"], ["clarity", "Clarity"], ["impact", "Results shown"], ["skills", "Skills stated"]];
@@ -55,7 +56,7 @@ export default function AiResume() {
   const hasResume = account.profile.hasResume;
   const aiOn = config.ai;
   const cost = config.creditCosts;
-  const blocked = !aiOn ? "AI features are not switched on yet." : !hasPlan ? "AI features are part of Basic and Plus. Choose a plan to use them." : !hasResume ? "Upload your resume first, so there is something to work from." : "";
+  const blocked = !AI_TOOLS_LIVE ? AI_SOON : !aiOn ? "AI features are not switched on yet." : !hasPlan ? "AI features are part of Basic and Plus. Choose a plan to use them." : !hasResume ? "Upload your resume first, so there is something to work from." : "";
 
   const runCheck = async () => {
     setCheckBusy(true); setCheckErr("");

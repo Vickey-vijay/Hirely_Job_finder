@@ -3,6 +3,7 @@ import { useAccount } from "../account";
 import { useAuth } from "../auth";
 import { More } from "../components/app";
 import { PublicFrame, PlanCards } from "../components/public";
+import PetCompanion from "../design/PetCompanion";
 
 const FAQ = [
   ["Is this a job board?", "No. We read your resume, watch company career boards, and show you only the openings that fit, scored 1 to 10 with the reasons. You apply on the company's own site."],
@@ -11,7 +12,7 @@ const FAQ = [
   ["Do I need to pay before I see anything?", "No. Finish your profile and see how many open jobs fit before you pay. Paying turns on alerts."],
   ["How do alerts reach me?", "Telegram as soon as a match qualifies, and one email summary a day at 9 AM. WhatsApp alerts are coming soon."],
   ["Is there a free option?", "Some people get a coupon from us. It gives Plus for 30 days, with no card and no renewal."],
-  ["What are AI credits?", "An optional extra for Basic and Plus, used for the resume check, tailored resumes, the best-jobs pick and chat. You can always see how many you have."],
+  ["What are AI credits?", "AI tools are coming soon. AI credits are an optional extra for Basic and Plus, used for the resume check, tailored resumes, the best-jobs pick and chat. You can always see how many you have."],
   ["Do you guarantee a job?", "No. We do not guarantee a job or an interview."],
 ];
 
@@ -52,6 +53,7 @@ export default function Landing() {
           {FAQ.map(([q, a]) => <More key={q} title={q}><p>{a}</p></More>)}
         </div>
       </section>
+      <PetCompanion />
     </PublicFrame>
   );
 }

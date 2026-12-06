@@ -5,6 +5,7 @@ import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, useApp } from "../components/app";
 import { supportAddress } from "../components/public";
 import Pet from "../design/Pet";
+import { AI_SOON, AI_TOOLS_LIVE } from "../features";
 
 type Mode = "resume" | "interview";
 const MAX = 1000;
@@ -38,7 +39,7 @@ export default function Ask() {
 
   if (!account || !config) return <AppFrame><Loading label="Opening the chat" /></AppFrame>;
 
-  const blocked = !config.ai ? "AI features are not switched on yet." : !account.subscription ? "The team chat is part of Basic and Plus. Choose a plan to start." : "";
+  const blocked = !AI_TOOLS_LIVE ? AI_SOON : !config.ai ? "AI features are not switched on yet." : !account.subscription ? "The team chat is part of Basic and Plus. Choose a plan to start." : "";
   const support = supportAddress(config);
 
   const send = async (e: FormEvent) => {

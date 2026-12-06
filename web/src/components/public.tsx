@@ -77,7 +77,7 @@ export function PackFacts({ config }: { config: PublicConfig }) {
   return (
     <div className="hx-stack tight">
       <p><b>{p.name}: {rupees(p.pricePaise)}, one time.</b> {p.credits} AI credits, valid {p.validDays} days from purchase. Needs an active Basic or Plus plan. It never renews.</p>
-      <p className="hx-hint">One resume check uses {c.resumeCheck} credits, one tailored resume {c.tailor}, one best-jobs pick {c.bestJobs}, one chat message {c.chatShort} or {c.chatLong}.</p>
+      <p className="hx-hint"><b>AI tools are coming soon.</b> One resume check will use {c.resumeCheck} credits, one tailored resume {c.tailor}, one best-jobs pick {c.bestJobs}, one chat message {c.chatShort} or {c.chatLong}.</p>
     </div>
   );
 }

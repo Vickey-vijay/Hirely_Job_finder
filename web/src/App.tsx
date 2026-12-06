@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth";
 import { useAccount } from "./account";
@@ -41,6 +42,35 @@ function Private({ children, onboarded = true, admin = false }: { children: JSX.
   return children;
 }
 
+const PAGE_TITLES: Record<string, [string, string]> = {
+  "/": ["Get Me Deployed: jobs and internships that fit your resume", "Upload your resume once. Get Me Deployed checks company career boards every day and shows the jobs and internships that fit, scored 1 to 10 with reasons, with Telegram and email alerts."],
+  "/pricing": ["Pricing | Get Me Deployed", "Basic and Plus plans for daily job and internship alerts that fit your resume, with an optional AI credit pack. See what each plan includes."],
+  "/about": ["About | Get Me Deployed", "What Get Me Deployed does, how the 1 to 10 fit score works, and what it does not promise."],
+  "/contact": ["Contact | Get Me Deployed", "How to reach Get Me Deployed for help, billing questions or feedback."],
+  "/terms": ["Terms | Get Me Deployed", "The terms of using Get Me Deployed."],
+  "/privacy": ["Privacy | Get Me Deployed", "What Get Me Deployed collects, why, and how long it keeps it."],
+  "/refunds": ["Refunds | Get Me Deployed", "The Get Me Deployed refund policy."],
+};
+/** Sets the page title, description and canonical link for the public pages, and keeps signed-in pages out of search. */
+function PageMeta() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const t = PAGE_TITLES[pathname];
+    const set = (sel: string, make: () => HTMLElement, attr: string, val: string) => {
+      let el = document.head.querySelector<HTMLElement>(sel);
+      if (!el) { el = make(); document.head.appendChild(el); }
+      el.setAttribute(attr, val);
+    };
+    document.title = t ? t[0] : "Get Me Deployed";
+    if (t) {
+      set('meta[name="description"]', () => Object.assign(document.createElement("meta"), { name: "description" }), "content", t[1]);
+      set('link[rel="canonical"]', () => Object.assign(document.createElement("link"), { rel: "canonical" }), "href", `https://getmedeployed.in${pathname === "/" ? "/" : pathname}`);
+    }
+    set('meta[name="robots"]', () => Object.assign(document.createElement("meta"), { name: "robots" }), "content", t ? "index, follow, max-image-preview:large, max-snippet:-1" : "noindex, nofollow");
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   const { config, configReady } = useAccount();
   if (!configReady) return <Loading label="Opening Get Me Deployed" />;
@@ -59,6 +89,8 @@ export default function App() {
   // The main site. When ADMIN_HOST is set, the admin screens are not here at all: /admin goes to the home page.
   const adminOnOtherHost = !!config?.site?.adminHostConfigured;
   return (
+    <>
+    <PageMeta />
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
@@ -82,5 +114,6 @@ export default function App() {
       <Route path="/admin" element={adminOnOtherHost ? <Navigate to="/" replace /> : <Private admin><Admin /></Private>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

@@ -55,17 +55,27 @@ function Users() {
   const [users, setUsers] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api.admin.users().then((r) => setUsers(r.users)).catch((e) => setError(errorText(e))); }, []);
+  const [access, setAccess] = useState<"all" | "basic" | "plus" | "none">("all");
   if (!users && !error) return <Loading label="Loading users" />;
+  const all = users ?? [];
+  const planOf = (u: any) => String(u.plan ?? "none").toLowerCase();
+  const count = (k: string) => (k === "all" ? all.length : all.filter((u) => planOf(u) === k).length);
+  const shown = access === "all" ? all : all.filter((u) => planOf(u) === access);
   return (
     <section className="hx-stack" aria-labelledby="users-title">
       <ErrorLine msg={error} />
-      <h2 id="users-title" className="hx-h2">Users ({users?.length ?? 0})</h2>
+      <h2 id="users-title" className="hx-h2">Users ({shown.length})</h2>
+      <div className="hx-row" role="group" aria-label="Show people by access">
+        {([["all", "All"], ["basic", "Basic"], ["plus", "Plus"], ["none", "No plan"]] as const).map(([k, label]) => (
+          <button key={k} type="button" className={`hx-pill small${access === k ? "" : " quiet"}`} aria-pressed={access === k} onClick={() => setAccess(k)}>{label} ({count(k)})</button>
+        ))}
+      </div>
       <p className="hx-hint">Mobile numbers are shown here only, for the owner. They are never written to logs.</p>
       <div className="hx-scroll">
         <table className="hx-table">
           <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Joined</th><th>Plan</th><th>Roles</th><th className="num">Matches</th></tr></thead>
           <tbody>
-            {(users ?? []).map((u) => (
+            {shown.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}</td><td>{u.email}</td><td>{u.mobileNumber ?? "-"}</td><td>{fmtDate(u.createdAt)}</td><td>{u.plan ?? "no plan"}</td>
                 <td>{(u.roles ?? []).join(", ") || "-"}</td><td className="num">{u.matches}</td>
@@ -89,7 +99,7 @@ function Overview() {
   }, []);
   const o = overview ?? {};
   const tiles: [string, string | number][] = overview ? [
-    ["Users", o.users], ["Onboarded", o.onboarded], ["Active subscribers", o.activeSubscribers],
+    ["Users", o.users], ["Onboarded", o.onboarded], ["Active subscribers", o.activeSubscribers], ["No plan", Math.max(0, (o.users ?? 0) - (o.activeSubscribers ?? 0))],
     ["Revenue this month", rupees(o.revenueThisMonthPaise ?? 0)], ["Open jobs", o.jobs], ["New jobs, 24 h", o.jobs24],
     ["Matches, 24 h", o.matches24], ["Alerts sent, 24 h", o.sent24], ["Alerts failed, 24 h", o.failed24],
     ["Open niche requests", o.openNicheRequests],

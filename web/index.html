@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111512" media="(prefers-color-scheme: dark)" />
-    <title>Get Me Deployed: jobs that fit your resume</title>
+    <title>Get Me Deployed: jobs and internships that fit your resume</title>
     <script>
       /* Sets the saved theme before first paint. Storage can throw; then the device setting applies. */
       (function () {
@@ -15,11 +15,93 @@
         } catch (e) {}
       })();
     </script>
-    <meta name="description" content="Tell Get Me Deployed your role once. We check company career boards every day and show the jobs that fit, scored 1 to 10 with reasons." />
+    <meta name="description" content="Upload your resume once. Get Me Deployed checks company career boards every day and shows the jobs and internships that fit, scored 1 to 10 with reasons, with Telegram and email alerts." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="canonical" href="https://getmedeployed.in/" />
+
+    <!-- Icons: the mascot. Search engines pick a favicon in multiples of 48 px. -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Link previews -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Get Me Deployed" />
+    <meta property="og:title" content="Get Me Deployed: jobs and internships that fit your resume" />
+    <meta property="og:description" content="Upload your resume once. We check company career boards every day and show the jobs that fit, scored 1 to 10 with reasons." />
+    <meta property="og:url" content="https://getmedeployed.in/" />
+    <meta property="og:image" content="https://getmedeployed.in/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Get Me Deployed: jobs and internships that fit your resume" />
+    <meta name="twitter:description" content="Upload your resume once. We check company career boards every day and show the jobs that fit, scored 1 to 10 with reasons." />
+    <meta name="twitter:image" content="https://getmedeployed.in/og-image.png" />
+
+    <!-- Structured data for search engines and AI answer engines. Facts only, the same as the pages say. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://getmedeployed.in/#org",
+          "name": "Get Me Deployed",
+          "url": "https://getmedeployed.in/",
+          "logo": "https://getmedeployed.in/icon-512.png"
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://getmedeployed.in/#site",
+          "url": "https://getmedeployed.in/",
+          "name": "Get Me Deployed",
+          "alternateName": ["GetMeDeployed", "Get Me Deployed job alerts"],
+          "inLanguage": "en-IN",
+          "publisher": { "@id": "https://getmedeployed.in/#org" }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://getmedeployed.in/#app",
+          "name": "Get Me Deployed",
+          "url": "https://getmedeployed.in/",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "Any, in a web browser",
+          "description": "Reads your resume, watches company career boards every day, and shows the jobs and internships that fit, scored 1 to 10 with reasons. Alerts by Telegram and a daily email summary.",
+          "publisher": { "@id": "https://getmedeployed.in/#org" }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            { "@type": "Question", "name": "Is Get Me Deployed a job board?", "acceptedAnswer": { "@type": "Answer", "text": "No. It reads your resume, watches company career boards, and shows only the openings that fit, scored 1 to 10 with the reasons. You apply on the company's own site." } },
+            { "@type": "Question", "name": "What is the fit score?", "acceptedAnswer": { "@type": "Answer", "text": "A rule-based fit score from 1 to 10 that compares the job with your roles, skills, places and experience. It is an estimate, not the employer's view." } },
+            { "@type": "Question", "name": "How do job alerts reach me?", "acceptedAnswer": { "@type": "Answer", "text": "Telegram as soon as a match qualifies, and one email summary a day at 9 AM. WhatsApp alerts are coming soon." } },
+            { "@type": "Question", "name": "Does Get Me Deployed guarantee a job?", "acceptedAnswer": { "@type": "Answer", "text": "No. It does not guarantee a job or an interview." } }
+          ]
+        }
+      ]
+    }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Plain text for crawlers and AI tools that do not run scripts. The app replaces this when it loads. -->
+      <main>
+        <h1>Get Me Deployed: jobs and internships that fit your resume</h1>
+        <p>Get Me Deployed (getmedeployed.in) is a job and internship alert service. You add your resume once. It checks company career boards every day, skips jobs outside your places, and shows the openings that fit, scored 1 to 10 with the reasons. You apply on the company's own site.</p>
+        <h2>How it works</h2>
+        <ol>
+          <li>Sign in with Google and add your resume, or answer a few short questions.</li>
+          <li>We check company career boards every day and match openings to your roles, skills, places and experience.</li>
+          <li>You get alerts on Telegram as soon as a match qualifies, plus one email summary a day at 9 AM. WhatsApp alerts are coming soon.</li>
+        </ol>
+        <h2>Plans</h2>
+        <p>Basic and Plus plans, with an optional AI credit pack. AI tools such as resume tailoring are coming soon. See <a href="/pricing">pricing</a>.</p>
+        <h2>Good to know</h2>
+        <p>Get Me Deployed does not guarantee a job or an interview. Read the <a href="/about">about page</a>, <a href="/terms">terms</a>, <a href="/privacy">privacy policy</a>, <a href="/refunds">refund policy</a> or <a href="/contact">contact us</a>.</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

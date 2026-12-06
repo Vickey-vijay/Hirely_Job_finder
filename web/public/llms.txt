@@ -1,0 +1,20 @@
+# Get Me Deployed
+
+> Get Me Deployed (getmedeployed.in) is a job and internship alert service. You add your resume once; it checks company career boards every day and shows only the openings that fit, scored 1 to 10 with reasons. You apply on the company's own site. It does not guarantee a job or an interview.
+
+## What it does
+- Reads your resume (roles, skills, years, places) and asks a few short questions.
+- Checks company career boards daily, skips jobs outside your places.
+- Fit score 1 to 10 is rule-based: it compares the job with your roles, skills, places and experience. It is an estimate.
+- Alerts: Telegram as soon as a match qualifies; one email summary a day at 9 AM. WhatsApp alerts are coming soon.
+- Plans: Basic and Plus, with an optional AI credit pack. AI tools (resume tailoring, resume check, best-jobs pick, chat) are coming soon.
+- Internships are included.
+
+## Pages
+- [Home](https://getmedeployed.in/)
+- [Pricing](https://getmedeployed.in/pricing)
+- [About](https://getmedeployed.in/about)
+- [Contact](https://getmedeployed.in/contact)
+- [Terms](https://getmedeployed.in/terms)
+- [Privacy](https://getmedeployed.in/privacy)
+- [Refunds](https://getmedeployed.in/refunds)

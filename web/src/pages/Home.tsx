@@ -4,6 +4,7 @@ import { api, errorText, fmtDate, type Dashboard } from "../api";
 import { useAccount } from "../account";
 import { AppFrame, CreditsLine, ErrorLine, Loading, More, useApp } from "../components/app";
 import { FeedbackButton } from "../components/launch";
+import PetCompanion from "../design/PetCompanion";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" });
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -90,6 +91,7 @@ export default function Home() {
       </div>
 
       <div><FeedbackButton /></div>
+      <PetCompanion />
     </AppFrame>
   );
 }
