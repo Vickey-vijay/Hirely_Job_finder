@@ -6,6 +6,7 @@ import { useAccount } from "../account";
 import JobMeta from "../components/JobMeta";
 import { AppFrame, CreditsLine, ErrorLine, Loading, More, useApp } from "../components/app";
 import { FeedbackButton } from "../components/launch";
+import { replayTour } from "../components/Tour";
 import PetCompanion from "../design/PetCompanion";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" });
@@ -17,6 +18,7 @@ export default function Home() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
 
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tour") === "1") replayTour(); }, []);
   useEffect(() => { api.dashboard().then(setData).catch((e) => setError(errorText(e))); }, []);
 
   if (!account || (!data && !error)) return <AppFrame><Loading label="Opening your home page" /></AppFrame>;

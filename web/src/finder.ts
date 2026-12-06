@@ -32,6 +32,7 @@ export const PLACES: Place[] = [
   { id: "privacy-settings", title: "Privacy and my data", where: "Settings", to: "/settings#privacy", icon: "shield", words: "download my data export usage tracking records offers promotions marketing emails consent gdpr dpdp" },
   { id: "delete", title: "Delete my account", where: "Settings, Privacy and your data", to: "/settings#privacy", icon: "shield", words: "remove account erase close quit leave deactivate forget me" },
   { id: "signout", title: "Sign out", where: "Account", to: "/account", icon: "user", words: "log out logout leave switch account exit" },
+  { id: "tour", title: "Show me around", where: "Guided tour", to: "/dashboard?tour=1", icon: "spark", words: "tour guide help how to use tutorial walkthrough onboarding sprout pet start again replay" },
   { id: "account", title: "My account", where: "Account", to: "/account", icon: "user", words: "settings profile menu overview" },
   { id: "pricing", title: "Pricing page", where: "Public page", to: "/pricing", icon: "card", words: "plans cost fees compare" },
   { id: "terms", title: "Terms and privacy policy", where: "Public pages", to: "/terms", icon: "shield", words: "legal rules conditions policy agreement" },

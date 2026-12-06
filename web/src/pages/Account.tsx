@@ -42,6 +42,9 @@ export default function Account() {
           </li>
         ))}
         <li>
+          <Link to="/dashboard?tour=1" className="item" data-t="account-tour"><span><b>Show me around</b></span><span className="hx-sub">A one-minute tour with Sprout</span><span className="end" aria-hidden>&rsaquo;</span></Link>
+        </li>
+        <li>
           <FeedbackButton className="item" label={<><span><b>Tell us what was hard</b></span><span className="hx-sub">A few words is enough</span><span className="end" aria-hidden>&rsaquo;</span></>} />
         </li>
       </ul>

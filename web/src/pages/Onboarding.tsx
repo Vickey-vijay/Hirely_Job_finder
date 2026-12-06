@@ -133,6 +133,7 @@ export default function Onboarding() {
 
   return (
     <AppFrame labelledBy="onb-title">
+      <StepGuide stage={stage} answered={progress.answered} total={progress.total} />
       <div className="page-head">
         <h1 id="onb-title">{stage === "resume" ? "Start with your resume" : stage === "summary" ? "Check your details" : stage === "preview" ? "Your first look" : "A few quick questions"}</h1>
         {stage === "chat" && progress.total > 0 && <p className="hx-sub">Question {n} of {progress.total}</p>}
@@ -141,7 +142,18 @@ export default function Onboarding() {
         )}
       </div>
 
-      {stage === "resume" && <ResumeStep guess={guess} setGuess={setGuess} onDone={async () => { await refresh(); const v = await load(); setStage(v.complete ? "summary" : "chat"); }} />}
+      {stage === "resume" && <ResumeStep guess={guess} setGuess={setGuess} onDone={async () => {
+        await refresh();
+        let v = await load();
+        // Everything the resume gave us is accepted for the person; the check screen lets them change any of it.
+        for (let i = 0; i < 14 && v.next && v.next.foundText && v.next.value != null; i++) {
+          const val = Array.isArray(v.next.value) ? v.next.value.slice(0, v.next.max ?? 10) : v.next.value;
+          try { await api.answer(v.next.key, val); } catch { break; }
+          v = await load();
+        }
+        await refresh();
+        setStage(v.complete ? "summary" : "chat");
+      }} />}
 
       {stage === "chat" && current && (
         <section className="talk" aria-live="polite">
@@ -266,6 +278,32 @@ function MobileStep({ saved, onSaved }: { saved: string | null; onSaved: () => P
   );
 }
 
+const STEPS: [Stage, string][] = [["resume", "Resume"], ["chat", "Questions"], ["summary", "Check"], ["preview", "Your jobs"]];
+const SAYS: Record<Stage, string> = {
+  resume: "Hi, I am Sprout. Upload your resume and I will fill in everything I can. For most people that is the only big step.",
+  chat: "I filled in what I could. Just a few things are left, and you can go back any time.",
+  summary: "Check my work. Change anything wrong, add your mobile number, then tap Looks right.",
+  preview: "This is your first look. Open your jobs, or choose a plan to turn alerts on.",
+};
+
+/** The chain of steps in one line, with the mascot saying what to do on this screen. */
+function StepGuide({ stage, answered, total }: { stage: Stage | null; answered: number; total: number }) {
+  if (!stage) return null;
+  const at = STEPS.findIndex(([k]) => k === stage);
+  return (
+    <div className="hx-stack tight">
+      <ol className="steps" aria-label="Your steps">
+        {STEPS.map(([k, label], i) => (
+          <li key={k} className={i < at ? "done" : i === at ? "now" : ""} aria-current={i === at ? "step" : undefined}>
+            <span className="dot" aria-hidden>{i < at ? "✓" : i + 1}</span><span>{label}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="hx-speaker"><Pet /><div className="hx-bubble bot">{SAYS[stage]}{stage === "chat" && total > 0 ? ` ${Math.max(total - answered, 0)} left.` : ""}</div></div>
+    </div>
+  );
+}
+
 function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; setGuess: (g: ResumeGuess) => void; onDone: () => Promise<void> }) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -277,6 +315,7 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
     try {
       const r = await api.uploadResume(file);
       setGuess(r.guess);
+      await onDone(); // no extra click: what we found is filled in, and the next screen is where it is checked
     } catch (err) {
       setError(errorText(err));
     } finally { setBusy(false); }
@@ -284,7 +323,6 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
 
   return (
     <section className="hx-stack">
-      <div className="hx-speaker"><Pet /><div className="hx-bubble bot">Upload your resume and I will read your roles, skills and places. Or skip and answer a few questions.</div></div>
       {!guess && (
         <form onSubmit={upload} className="hx-stack">
           <label className="hx-field">
@@ -294,7 +332,7 @@ function ResumeStep({ guess, setGuess, onDone }: { guess: ResumeGuess | null; se
           </label>
           <div className="hx-row">
             <button type="submit" className="hx-pill" disabled={!file || busy} data-t="onboarding-upload">
-              {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Reading" : "Upload and read"}
+              {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Reading your resume and filling in your answers" : "Upload and read"}
             </button>
             <button type="button" className="hx-pill quiet" onClick={() => void onDone()} data-t="onboarding-skip-resume">Skip for now</button>
           </div>

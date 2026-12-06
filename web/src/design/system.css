@@ -295,3 +295,21 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
 .quick-tile svg { color: var(--accent); }
 .quick-tile.primary { background: var(--accent-soft); border-color: var(--accent); }
 @media (min-width: 720px) { .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Onboarding steps */
+.steps { display: flex; gap: 8px; list-style: none; margin: 0 0 4px; padding: 0; flex-wrap: wrap; }
+.steps li { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); font-weight: 600; }
+.steps li .dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--field); font-size: .9rem; }
+.steps li.now { color: var(--ink); }
+.steps li.now .dot { border-color: var(--accent); background: var(--accent-soft); font-weight: 800; }
+.steps li.done .dot { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.steps li:not(:last-child)::after { content: ""; width: 18px; height: 2px; background: var(--field); margin-left: 2px; }
+
+/* First-visit tour: a spotlight on one thing, and the mascot's speech bubble */
+.tour { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.tour-dim { position: absolute; inset: 0; background: rgba(0,0,0,.62); pointer-events: auto; }
+.tour-spot { position: absolute; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0,0,0,.62), 0 0 0 3px var(--accent); transition: all .25s ease; pointer-events: none; }
+.tour-bubble { position: absolute; width: min(22rem, calc(100vw - 24px)); padding: 16px; border-radius: 16px; background: var(--bg); color: var(--ink); border: 1px solid var(--accent); box-shadow: 0 8px 30px rgba(0,0,0,.45); pointer-events: auto; display: grid; gap: 10px; }
+.tour-bubble p { margin: 0; }
+.tour-head { display: flex; align-items: center; gap: 12px; }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }

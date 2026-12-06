@@ -1,4 +1,5 @@
 import { BackBar, FinderButton, ScrollTop } from "./Finder";
+import Tour from "./Tour";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Briefcase, ChatCircle, House, Sparkle, UserCircle } from "@phosphor-icons/react";
@@ -103,6 +104,7 @@ export function AppFrame({ wide = false, labelledBy, children }: { wide?: boolea
       <BackBar />
       <main id="main" tabIndex={-1} className={`hx-main ${wide ? "wide" : ""}`} aria-labelledby={labelledBy}>{children}</main>
       <ScrollTop />
+      <Tour />
     </>
   );
 }
