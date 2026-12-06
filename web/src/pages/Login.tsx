@@ -70,6 +70,21 @@ export default function Login() {
 
   const nothingOn = config && !googleId && !emailLogin;
 
+  // Google draws its own button. Use Google's dark style when the page is dark, so it does not sit on the page as a white box.
+  const readDark = () => {
+    const t = document.documentElement.getAttribute("data-theme");
+    return t ? t === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+  const [dark, setDark] = useState(readDark);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setDark(readDark());
+    mq.addEventListener("change", on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => { mq.removeEventListener("change", on); mo.disconnect(); };
+  }, []);
+
   return (
     <PublicFrame>
       <div className="page-head">
@@ -102,9 +117,10 @@ export default function Login() {
               <div style={{ minHeight: 44, opacity: busy || !agreed ? 0.5 : 1, pointerEvents: busy || !agreed ? "none" : "auto" }}>
                 <GoogleOAuthProvider clientId={googleId}>
                   <GoogleLogin
+                    key={dark ? "dark" : "light"}
                     onSuccess={(r) => onGoogle(r.credential)}
                     onError={() => setError("Google sign-in was cancelled or blocked. Please try again.")}
-                    theme="outline" size="large" text="continue_with" width="280"
+                    theme={dark ? "filled_black" : "outline"} size="large" text="continue_with" shape="rectangular" logo_alignment="left" width={String(Math.min(360, Math.max(200, window.innerWidth - 56)))}
                   />
                 </GoogleOAuthProvider>
               </div>
