@@ -39,7 +39,7 @@ $env:SERVER='root@187.77.159.77'; $env:SSH_KEY="C:/Users/Vicke/.ssh/ramesh_serve
 $env:SERVER='root@187.77.159.77'; $env:SSH_KEY="C:/Users/Vicke/.ssh/ramesh_server2"; & "C:\Program Files\Git\bin\bash.exe" deploy/set-telegram.sh getmedeployedbot
 ```
 
-**4. AI key**
+**4. AI key** (Haiku only). With the key on, uploading a resume also makes a short Haiku read that suggests 4 to 8 roles, including senior, AI and architect titles. It costs no user credits. Upload the resume again after adding the key.
 ```powershell
 $env:SERVER='root@187.77.159.77'; $env:SSH_KEY="C:/Users/Vicke/.ssh/ramesh_server2"; & "C:\Program Files\Git\bin\bash.exe" deploy/set-secret.sh ANTHROPIC_API_KEY
 ```
