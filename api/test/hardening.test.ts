@@ -73,6 +73,7 @@ test("two tailor requests for the same match at the same time: one is refused be
   let modelCalls = 0;
   const llm: Llm = {
     async complete(_call: ModelCall) {
+      if (_call.system.startsWith("You read one resume")) return { text: "{}", tokensIn: 10, tokensOut: 5 }; // the upload-time read is not the feature under test
       modelCalls++;
       await gate; // hold the first request inside the model call
       return { text: TAILORED + "\n" + "x".repeat(200), tokensIn: 1000, tokensOut: 300 };

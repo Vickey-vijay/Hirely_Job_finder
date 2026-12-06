@@ -149,6 +149,10 @@ export function parseResume(text: string): ResumeParse {
       const t = titleFromLine(line);
       if (t && TITLE_WORDS.test(t)) { addTitle(t, sec === "experience" ? "high" : "medium"); return; }
     }
+    // A taxonomy role counts only on a short, title-like line. A sentence or project bullet that merely mentions a
+    // role ("domain agents (physiotherapist, nutrition expert)") is not the person's job title.
+    const titleLike = line.length <= 60 && line.split(/\s+/).length <= 8 && !/[:;(]/.test(line) && !/^[-*•·▪●]/.test(line) && !/[.!?]$/.test(line);
+    if (!titleLike) return;
     const role = ALL_ROLES.find((r) => has(line.toLowerCase(), r));
     if (role) addTitle(role, sec === "experience" ? "high" : "medium");
   });
@@ -199,3 +203,29 @@ export function parseResume(text: string): ResumeParse {
 
 /** Exposed for tests and the intake: senior titles that conflict with little experience. */
 export const isSeniorTitle = (t: string) => SENIOR_TITLE.test(t);
+
+/**
+ * Adds what the AI reading suggests to the rule-based parse. AI roles go first (they look at the whole resume),
+ * rule-found titles follow. Everything stays a suggestion: the person confirms each one in the questions.
+ */
+export function mergeAiRead(parse: ResumeParse, read: { roles: string[]; years: number | null; skills: string[]; cities: string[] }): void {
+  const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+  const titles: Fact<string>[] = [];
+  const seen = new Set<string>();
+  const add = (value: string, confidence: Confidence) => {
+    const v = clean(value); const k = v.toLowerCase();
+    if (v && !seen.has(k) && titles.length < 8) { seen.add(k); titles.push({ value: v, confidence }); }
+  };
+  read.roles.forEach((r) => add(r, "high"));
+  parse.titles.forEach((t) => add(t.value, t.confidence));
+  parse.titles = titles;
+  parse.headline = titles[0] ?? parse.headline;
+  const skillSeen = new Set(parse.skills.map((s) => s.value.toLowerCase()));
+  for (const s of read.skills) { const v = clean(s); if (v && !skillSeen.has(v.toLowerCase()) && parse.skills.length < 40) { skillSeen.add(v.toLowerCase()); parse.skills.push({ value: v, confidence: "medium" }); } }
+  if (!parse.totalYears && read.years !== null) parse.totalYears = { value: read.years, confidence: "medium" };
+  const known = new Set(CITIES.map((c) => c.toLowerCase()));
+  for (const c of read.cities) {
+    const city = CITIES.find((x) => x.toLowerCase() === clean(c).toLowerCase());
+    if (city && known.has(city.toLowerCase()) && !parse.locations.some((l) => l.value === city)) parse.locations.push({ value: city, confidence: "medium" });
+  }
+}

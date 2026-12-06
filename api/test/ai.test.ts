@@ -271,3 +271,31 @@ test("AI: the model's plain-text reply cannot carry HTML or links through", asyn
     assert.equal(r.body.reply.includes("evil.test)"), false);
   } finally { await h.close(); }
 });
+
+test("AI: resume upload asks the model for roles, merges them first, charges no credits, and survives a bad reply", async () => {
+  const reply = JSON.stringify({ roles: ["Senior Software Engineer", "AI Engineer", "Generative AI Engineer"], seniority: "senior", years: 6, skills: ["LLM", "Python"], cities: ["Chennai", "Nowhereville"] });
+  const { llm, calls, reads } = fakeLlm(() => "{}", undefined, reply);
+  const h = await startHarness({ ...MOCK, ANTHROPIC_API_KEY: "test-key" }, { llm });
+  try {
+    const a = await h.user("ai-read@example.com", "Asha Rao");
+    const up = await a.upload("/api/profile/resume", "resume.txt", "Asha Rao\nChennai, Tamil Nadu, India\n\nEXPERIENCE\nSoftware Engineer | Acme | 2019 - 2024\n- Built SQL reports for the finance team and moved the nightly jobs to Python.\n- Role-play agents: domain agents (physiotherapist, nutrition expert).\n\nSKILLS\nPython, SQL");
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.equal(reads.length, 1);
+    assert.equal(calls.length, 0);
+    assert.match(reads[0].system, /untrusted/);
+    assert.deepEqual(up.body.guess.roles.slice(0, 3), ["Senior Software Engineer", "AI Engineer", "Generative AI Engineer"]);
+    assert.ok(!up.body.guess.roles.some((r: string) => /physiotherapist/i.test(r)));
+    assert.ok(up.body.guess.skills.includes("LLM"));
+    assert.ok(!up.body.guess.locations.includes("Nowhereville"));
+    const spent = await h.db.query("select count(*)::int as n from credit_grants where user_id = $1", [a.id]);
+    assert.equal(spent[0].n, 0);
+  } finally { await h.close(); }
+  const bad = fakeLlm(() => "{}", undefined, "sorry, no json");
+  const h2 = await startHarness({ ...MOCK, ANTHROPIC_API_KEY: "test-key" }, { llm: bad.llm });
+  try {
+    const b = await h2.user("ai-bad@example.com", "Bala");
+    const up = await b.upload("/api/profile/resume", "resume.txt", RESUME_A);
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    assert.ok(up.body.guess.roles.includes("Data Analyst"));
+  } finally { await h2.close(); }
+});

@@ -167,6 +167,12 @@ test("resume parser: education years alone give no experience (asked, not guesse
   assert.equal(p.totalYears, null);
 });
 
+test("resume parser: a role named inside a project sentence is not a job title", () => {
+  const p = parseResume("Asha Rao\nChennai, India\n\nEXPERIENCE\nSoftware Engineer, Acme, 2022 - 2024\nRole-play AI agents: Domain agents (physiotherapist, nutrition expert) built with prompt engineering.\nSKILLS\nPython\n");
+  assert.ok(p.titles.some((t) => t.value === "Software Engineer"));
+  assert.ok(!p.titles.some((t) => /physiotherapist/i.test(t.value)));
+});
+
 test("resume parser: overlapping ranges count once", () => {
   assert.equal(mergedMonths([{ start: 0, end: 11 }, { start: 6, end: 17 }]), 18);
   assert.equal(mergedMonths([{ start: 0, end: 11 }, { start: 24, end: 35 }]), 24);

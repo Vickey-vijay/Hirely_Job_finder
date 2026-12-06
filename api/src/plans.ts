@@ -98,6 +98,8 @@ export const AI_CAPS = {
   tailor: { input: 8000, output: 2500 },
   best_jobs: { input: 14000, output: 2000 },
   chat: { input: 8000, output: 800 },
+  /** Reading a resume at upload, so onboarding can suggest the person's real roles. No credits are charged for it. */
+  resume_read: { input: 6000, output: 900 },
 } as const;
 
 /** Each person may start at most this many AI actions in any rolling hour (failed ones count too). */

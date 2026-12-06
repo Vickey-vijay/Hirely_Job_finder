@@ -2,7 +2,9 @@
 export type Domain = { name: string; roles: string[]; skills: string[] };
 
 export const DOMAINS: Domain[] = [
-  { name: "Software & IT", roles: ["Software Engineer", "Frontend Developer", "Backend Developer", "Full Stack Developer", "Data Engineer", "DevOps Engineer", "QA Engineer", "Mobile Developer", "Machine Learning Engineer", "IT Support Engineer"],
+  { name: "Software & IT", roles: ["Software Engineer", "Frontend Developer", "Backend Developer", "Full Stack Developer", "Data Engineer", "DevOps Engineer", "QA Engineer", "Mobile Developer", "Machine Learning Engineer", "IT Support Engineer",
+    "Senior Software Engineer", "Staff Software Engineer", "Principal Engineer", "Technical Lead", "Engineering Manager", "Software Architect", "Solutions Architect", "Cloud Engineer", "Site Reliability Engineer", "Security Engineer", "SDET",
+    "AI Engineer", "Generative AI Engineer", "Applied AI Engineer", "LLM Engineer", "Prompt Engineer", "AI Research Engineer", "AI Product Manager", "MLOps Engineer", "NLP Engineer", "Computer Vision Engineer"],
     skills: ["Python", "Java", "JavaScript", "TypeScript", "C++", "C#", ".NET", "Go", "Rust", "PHP", "Ruby", "Kotlin", "Swift", "React", "Angular", "Vue", "Node.js", "Django", "Flask", "Spring Boot", "FastAPI", "SQL", "PostgreSQL", "MySQL", "MongoDB", "Redis", "AWS", "Azure", "GCP", "Docker", "Kubernetes", "Terraform", "Linux", "Git", "CI/CD", "REST API", "GraphQL", "Microservices", "Kafka", "Spark", "Airflow", "Selenium", "Machine Learning", "Deep Learning", "NLP", "PyTorch", "TensorFlow", "Android", "iOS", "Flutter", "React Native", "HTML", "CSS"] },
   { name: "Data & Analytics", roles: ["Data Analyst", "Business Analyst", "Data Scientist", "BI Developer", "MIS Executive"],
     skills: ["Excel", "Advanced Excel", "Power BI", "Tableau", "SQL", "Python", "R", "Statistics", "Data Visualization", "Google Sheets", "VBA", "Looker", "SAS", "Forecasting", "A/B Testing"] },

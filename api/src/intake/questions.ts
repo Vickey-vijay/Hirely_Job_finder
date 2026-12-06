@@ -112,7 +112,8 @@ function coreQuestions(c: IntakeCtx): Omit<Question, "answered" | "contradiction
   const home = typeof homeRaw === "string" ? homeRaw : null;
   const work = (c.answers.work_countries ?? prefill(c, "work_countries")) as string[];
   const totalRaw = numeric(c.answers.total_years ?? prefill(c, "total_years")) ?? 0;
-  const roleOptions = [...ALL_ROLES, ...(interns ? INTERNSHIP_ROLES : [])].map((r) => ({ value: r, label: r }));
+  const suggested = (c.parse?.titles ?? []).map((t) => t.value); // the person's own roles first, then the standard list
+  const roleOptions = [...new Set([...suggested, ...ALL_ROLES, ...(interns ? INTERNSHIP_ROLES : [])])].map((r) => ({ value: r, label: r }));
   const qs: Omit<Question, "answered" | "contradiction">[] = [
     { key: "looking_for", kind: "single", prompt: "Are you looking for jobs, internships, or both?", options: LOOKING_OPTIONS, value: prefill(c, "looking_for"), ...fx(c, "looking_for") },
     { key: "roles", kind: "multi", max: 3, prompt: "Which job roles do you want? Up to three.", options: roleOptions, value: prefill(c, "roles"), ...fx(c, "roles") },

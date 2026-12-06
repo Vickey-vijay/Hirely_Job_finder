@@ -23,15 +23,18 @@ export type Mail = { to: string; subject: string; text: string; attachments?: st
 export type TgCall = { method: string; body: string };
 
 /** A model that records every call and answers with respond(call). Usage is fixed so cost is predictable. */
-export function fakeLlm(respond: (call: ModelCall) => string = () => "{}", usage = { tokensIn: 1000, tokensOut: 300 }) {
+export function fakeLlm(respond: (call: ModelCall) => string = () => "{}", usage = { tokensIn: 1000, tokensOut: 300 }, readReply = "{}") {
   const calls: ModelCall[] = [];
+  /** The short resume read at upload is kept apart, so tests that count feature calls are not disturbed by it. */
+  const reads: ModelCall[] = [];
   const llm: Llm = {
     async complete(call) {
+      if (call.system.startsWith("You read one resume")) { reads.push(call); return { text: readReply, tokensIn: 500, tokensOut: 100 }; }
       calls.push(call);
       return { text: respond(call), tokensIn: usage.tokensIn, tokensOut: usage.tokensOut };
     },
   };
-  return { llm, calls };
+  return { llm, calls, reads };
 }
 
 export async function startHarness(extraEnv: Record<string, string> = {}, opts: { llm?: Llm | null; telegram429?: number } = {}) {

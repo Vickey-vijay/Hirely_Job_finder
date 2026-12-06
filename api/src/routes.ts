@@ -9,15 +9,16 @@ import type { Billing, SubRow } from "./billing.js";
 import type { Notifier } from "./notify.js";
 import type { Pipeline } from "./pipeline.js";
 import { profileFromRow, type ProfileRow } from "./pipeline.js";
-import { clampAlertsPerDay, isPlanId, PLAN_ORDER, PLANS, STORE_MIN_SCORE } from "./plans.js";
+import { AI_CAPS, clampAlertsPerDay, isPlanId, PLAN_ORDER, PLANS, STORE_MIN_SCORE } from "./plans.js";
+import { runAi } from "./ai-run.js";
 import { buildResumeDocx, resumeFileName } from "./resume-docx.js";
 import { extractResumeText, MAX_RESUME_BYTES } from "./resume.js";
-import { parseResume } from "./intake/parse.js";
+import { mergeAiRead, parseResume } from "./intake/parse.js";
 import { SOURCE_KINDS } from "./sources.js";
 import { CITIES, DOMAINS, INTERNSHIP_ROLES } from "./taxonomy.js";
 import { COUNTRIES, COUNTRY_CODES } from "./geo.js";
 import { isValidTimeZone } from "./time.js";
-import type { Llm } from "./llm.js";
+import { readResume, type Llm } from "./llm.js";
 import type { Mailer } from "./mailer.js";
 import type { User } from "./store.js";
 import { mountRelaunch } from "./routes-relaunch.js";
@@ -193,12 +194,19 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       return;
     }
     const parse = parseResume(text);
+    // With the AI on, a short Haiku read suggests the person's real roles (not only the ones written in the resume).
+    // It costs no credits, goes through the same limits and spend ceiling as every AI call, and never blocks the upload.
+    if (llm) {
+      const read = await runAi(db, cfg, u.id, "resume_read", 0, AI_CAPS.resume_read,
+        async () => readResume(llm, text)).catch(() => null);
+      if (read?.ok) mergeAiRead(parse, read.value);
+    }
     await ensureProfile(u.id);
     await db.query("update profiles set resume_text = $2, resume_filename = $3, resume_uploaded_at = now(), resume_parse = $4::jsonb, updated_at = now() where user_id = $1",
       [u.id, text, f.originalname.slice(0, 120), JSON.stringify(parse)]);
     const guess = {
       headline: parse.headline?.value ?? "",
-      roles: parse.titles.map((t) => t.value).slice(0, 3),
+      roles: parse.titles.map((t) => t.value).slice(0, 6),
       skills: parse.skills.map((s) => s.value).slice(0, 25),
       locations: parse.locations.map((l) => l.value).slice(0, 3),
       countries: parse.countries.map((c) => c.value),
