@@ -7,17 +7,58 @@ export interface Db {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
   exec(sql: string): Promise<void>;
   close(): Promise<void>;
+  /**
+   * Runs fn on ONE connection inside BEGIN/COMMIT. A throw rolls everything back. Nested calls reuse the
+   * outer transaction. Plain query() on a pool may use another connection, so money paths must use this.
+   */
+  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
 }
 
 export function createPgDb(connectionString: string): Db {
-  const pool = new pg.Pool({ connectionString, max: 10 });
-  return {
+  const pool = new pg.Pool({ connectionString, max: 5 });
+  // An idle client can drop when PostgreSQL restarts. Without a listener that is an uncaught exception and the API crashes.
+  pool.on("error", (e) => console.error("pg pool idle client error:", e.message));
+  const base: Db = {
     async query<T>(sql: string, params?: unknown[]) {
       return (await pool.query(sql, params)).rows as T[];
     },
     async exec(sql) { await pool.query(sql); },
     close: () => pool.end(),
+    async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        const tx: Db = {
+          async query<R>(sql: string, params?: unknown[]) { return (await client.query(sql, params)).rows as R[]; },
+          async exec(sql) { await client.query(sql); },
+          close: async () => {},
+          transaction: (inner) => inner(tx), // re-entrant: nested work joins this transaction
+        };
+        const out = await fn(tx);
+        await client.query("commit");
+        return out;
+      } catch (e) {
+        await client.query("rollback").catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    },
   };
+  return base;
+}
+
+/** PGlite transaction, with the same re-entrant Db surface as the pool version. */
+export function pgliteTransaction<T>(pg: { transaction: <R>(cb: (tx: { query: (q: string, p?: unknown[]) => Promise<{ rows: unknown[] }>; exec: (q: string) => Promise<unknown> }) => Promise<R>) => Promise<R> }, fn: (tx: Db) => Promise<T>): Promise<T> {
+  return pg.transaction(async (raw) => {
+    const tx: Db = {
+      async query<R>(sql: string, params?: unknown[]) { return (await raw.query(sql, params)).rows as R[]; },
+      async exec(sql) { await raw.exec(sql); },
+      close: async () => {},
+      transaction: (inner) => inner(tx),
+    };
+    return fn(tx);
+  });
 }
 
 /**
@@ -34,6 +75,7 @@ export async function createEmbeddedDb(dir: string): Promise<Db> {
     async query<T>(sql: string, params?: unknown[]) { return (await pg.query<T>(sql, params)).rows as T[]; },
     async exec(sql) { await pg.exec(sql); },
     close: () => pg.close(),
+    transaction: <T,>(fn: (tx: Db) => Promise<T>) => pgliteTransaction(pg, fn),
   };
 }
 

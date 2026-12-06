@@ -1,22 +1,30 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
-import { GoogleLogin } from "@react-oauth/google";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import { useAuth } from "../auth";
-import { GOOGLE_CLIENT_ID } from "../config";
-import Transition, { rise, stagger } from "../components/Transition";
+import { useAccount } from "../account";
+import { PublicFrame } from "../components/public";
+import { ErrorLine, More } from "../components/app";
+import { usage } from "../telemetry";
+import { TERMS_VERSION } from "../terms";
 
-const COOLDOWN = 30; // seconds before "send again" unlocks
+const COOLDOWN = 30;
 
 export default function Login() {
   const { user, signInWithGoogle, requestEmailCode, verifyEmailCode } = useAuth();
+  const { config } = useAccount();
   const nav = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
+  const googleId = config?.googleClientId ?? "";
+  const emailLogin = config?.emailLogin ?? false;
   const [step, setStep] = useState<"choose" | "code">("choose");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [agreed, setAgreed] = useState(false); // Terms and Privacy: recorded at sign-in, never pre-ticked
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -24,24 +32,26 @@ export default function Login() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user) return <Navigate to={from && from.startsWith("/") ? from : "/dashboard"} replace />;
 
-  // Runs an async action with shared busy/error handling.
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError("");
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+  const after = () => nav(from && from.startsWith("/") ? from : "/dashboard", { replace: true });
 
-  const onGoogle = (credential?: string) =>
-    run(async () => {
-      if (!credential) throw new Error("Google didn't return a sign-in. Please try again.");
-      await signInWithGoogle(credential);
-      nav("/dashboard");
-    });
+  const onGoogle = (credential?: string) => run(async () => {
+    if (!agreed) throw new Error("Tick the box first: 18 or older, and you agree to the Terms and Privacy Policy.");
+    usage("signup_start", "login-google");
+    if (!credential) throw new Error("Google did not return a sign-in. Please try again.");
+    await signInWithGoogle(credential);
+    after();
+  });
 
   const sendCode = (e?: FormEvent) => {
     e?.preventDefault();
+    usage("signup_start", "login-email");
     return run(async () => {
       await requestEmailCode(email.trim());
       setStep("code");
@@ -54,82 +64,98 @@ export default function Login() {
     e.preventDefault();
     return run(async () => {
       await verifyEmailCode(email.trim(), code);
-      nav("/dashboard");
+      after();
     });
   };
 
+  const nothingOn = config && !googleId && !emailLogin;
+
+  // Google draws its own button. Use Google's dark style when the page is dark, so it does not sit on the page as a white box.
+  const readDark = () => {
+    const t = document.documentElement.getAttribute("data-theme");
+    return t ? t === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+  const [dark, setDark] = useState(readDark);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setDark(readDark());
+    mq.addEventListener("change", on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => { mq.removeEventListener("change", on); mo.disconnect(); };
+  }, []);
+
   return (
-    <Transition>
-      <main className="page" style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
-        <motion.div className="card" style={{ maxWidth: 420, width: "100%", textAlign: "center" }}
-          variants={stagger} initial="hidden" animate="show">
-          <motion.div variants={rise} className="brand" style={{ justifyContent: "center" }}><i /> Hirely</motion.div>
-          <motion.h2 variants={rise} style={{ margin: "18px 0 6px" }}>Welcome in.</motion.h2>
+    <PublicFrame>
+      <div className="page-head">
+        <h1>Sign in</h1>
+        <p className="lead">No password. New here? The same steps create your account.</p>
+      </div>
 
-          <AnimatePresence mode="wait" initial={false}>
-            {step === "choose" ? (
-              <motion.div key="choose" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.25 }}>
-                <p className="muted">Pick whichever is easiest. No passwords to remember.</p>
-
-                {GOOGLE_CLIENT_ID && (
-                  <div style={{ marginTop: 20, display: "flex", justifyContent: "center", minHeight: 44, opacity: busy ? 0.5 : 1, pointerEvents: busy ? "none" : "auto" }}>
-                    <GoogleLogin
-                      onSuccess={(r) => onGoogle(r.credential)}
-                      onError={() => setError("Google sign-in was cancelled or blocked. Please try again.")}
-                      theme="outline" shape="pill" size="large" text="continue_with" logo_alignment="left" width="280"
-                    />
-                  </div>
-                )}
-
-                {GOOGLE_CLIENT_ID && import.meta.env.DEV && (
-                  <p className="muted" style={{ fontSize: 11, marginTop: 8, wordBreak: "break-all" }}>
-                    Dev: using Google client <code>{GOOGLE_CLIENT_ID}</code>. If Google says "OAuth client was not found", this value is wrong.
-                  </p>
-                )}
-
-                {!GOOGLE_CLIENT_ID && import.meta.env.DEV && (
-                  <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-                    Dev note: Google sign-in is hidden because <code>VITE_GOOGLE_CLIENT_ID</code> is not set in <code>web/.env</code> (restart <code>npm run dev</code> after adding it).
-                  </p>
-                )}
-
-                {GOOGLE_CLIENT_ID && <div className="divider"><span>or</span></div>}
-
-                <form onSubmit={sendCode} style={{ marginTop: GOOGLE_CLIENT_ID ? 0 : 20 }}>
-                  <label className="sr" htmlFor="email">Email address</label>
-                  <input id="email" className="field" type="email" inputMode="email" autoComplete="email"
-                    placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                  <button className="btn" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={busy || !email}>
-                    {busy ? "Sending…" : "Email me a code"}
-                  </button>
-                </form>
-              </motion.div>
-            ) : (
-              <motion.form key="code" onSubmit={submitCode} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.25 }}>
-                <p className="muted">We sent a 6-digit code to <strong style={{ color: "var(--ink)" }}>{email}</strong>.</p>
-                <label className="sr" htmlFor="code">6-digit code</label>
-                <input id="code" className="field code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6}
-                  placeholder="······" value={code} autoFocus
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} required />
-                <button className="btn" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={busy || code.length !== 6}>
-                  {busy ? "Checking…" : "Sign in"}
+      <div className="hx-stack">
+        {step === "choose" ? (
+          <>
+            <label className="hx-check">
+              <input type="checkbox" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setError(""); }} />
+              <span>I am 18 or older, and I agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link> (version {TERMS_VERSION}).</span>
+            </label>
+            {emailLogin && (
+              <form onSubmit={sendCode} className="hx-stack">
+                <label className="hx-field">
+                  <span>Email address</span>
+                  <input className="hx-input" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com"
+                    value={email} onChange={(e) => setEmail(e.target.value)} required />
+                </label>
+                <button type="submit" className="hx-pill block" disabled={busy || !email || !agreed} data-t="login-send-code">
+                  {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Sending" : "Email me a code"}
                 </button>
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, fontSize: 14 }}>
-                  <button type="button" className="linkbtn" onClick={() => { setStep("choose"); setError(""); }}>Use a different email</button>
-                  <button type="button" className="linkbtn" disabled={cooldown > 0 || busy} onClick={() => sendCode()}>
-                    {cooldown > 0 ? `Send again in ${cooldown}s` : "Send again"}
-                  </button>
-                </div>
-              </motion.form>
+                {!agreed && <p className="hx-hint">Tick the box above to continue.</p>}
+              </form>
             )}
-          </AnimatePresence>
+            {googleId && emailLogin && <p className="hx-hint">or</p>}
+            {googleId && (
+              <div style={{ minHeight: 44, opacity: busy || !agreed ? 0.5 : 1, pointerEvents: busy || !agreed ? "none" : "auto" }}>
+                <GoogleOAuthProvider clientId={googleId}>
+                  <GoogleLogin
+                    key={dark ? "dark" : "light"}
+                    onSuccess={(r) => onGoogle(r.credential)}
+                    onError={() => setError("Google sign-in was cancelled or blocked. Please try again.")}
+                    theme={dark ? "filled_black" : "outline"} size="large" text="continue_with" shape="rectangular" logo_alignment="left" width={String(Math.min(360, Math.max(200, window.innerWidth - 56)))}
+                  />
+                </GoogleOAuthProvider>
+              </div>
+            )}
+            {nothingOn && <p className="hx-notice">Sign-in is not switched on yet. Please try again later.</p>}
+          </>
+        ) : (
+          <form onSubmit={submitCode} className="hx-stack">
+            <p>We sent a 6-digit code to <b>{email}</b>. It expires in 10 minutes.</p>
+            <label className="hx-field">
+              <span>6-digit code</span>
+              <input className="hx-input code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6}
+                value={code} autoFocus aria-invalid={!!error}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} required />
+            </label>
+            <button type="submit" className="hx-pill block" disabled={busy || code.length !== 6 || !agreed} data-t="login-verify">
+              {busy ? <span className="hx-spin" aria-hidden /> : null} {busy ? "Checking" : "Sign in"}
+            </button>
+            <div className="hx-row between">
+              <button type="button" className="hx-link" onClick={() => { setStep("choose"); setError(""); }}>Use a different email</button>
+              <button type="button" className="hx-link" disabled={cooldown > 0 || busy} onClick={() => sendCode()}>
+                {cooldown > 0 ? `Send again in ${cooldown}s` : "Send again"}
+              </button>
+            </div>
+          </form>
+        )}
+        <ErrorLine msg={error} />
+      </div>
 
-          <div role="alert" aria-live="polite" style={{ minHeight: 22, marginTop: 14, color: "#b4546f", fontSize: 14 }}>{error}</div>
-          <motion.p variants={rise} className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-            We only keep your name, email and photo.
-          </motion.p>
-        </motion.div>
-      </main>
-    </Transition>
+      <div className="more-list">
+        <More title="What we record when you use the site">
+          <p>Which pages you open and which buttons you press, never what you type. For security we also keep a log of sign-ins, with the time and IP address.
+            You can switch usage records off in Account, and they are off if your browser asks not to be tracked. <Link to="/privacy">Privacy Policy</Link></p>
+        </More>
+      </div>
+    </PublicFrame>
   );
 }

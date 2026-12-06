@@ -1,20 +1,29 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { GoogleOAuthProvider } from "@react-oauth/google";
 import App from "./App";
 import { AuthProvider } from "./auth";
-import { GOOGLE_CLIENT_ID } from "./config";
-import "./styles.css";
+import { AccountProvider } from "./account";
+import { AppProvider } from "./components/app";
+import { AppBoundary } from "./components/launch";
+import { installErrorReporting, installUsage } from "./telemetry";
+import "./design/system.css";
+
+installErrorReporting();
+installUsage();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID || "not-configured"}>
-      <BrowserRouter>
+    <AppBoundary>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AuthProvider>
-          <App />
+          <AccountProvider>
+            <AppProvider>
+              <App />
+            </AppProvider>
+          </AccountProvider>
         </AuthProvider>
       </BrowserRouter>
-    </GoogleOAuthProvider>
+    </AppBoundary>
   </React.StrictMode>
 );

@@ -4,8 +4,9 @@ import type { AddressInfo } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { migrate, type Db } from "../src/db.js";
+import { migrate, pgliteTransaction, type Db } from "../src/db.js";
 import { createStore } from "../src/store.js";
+import { withTerms } from "./helpers.js";
 
 const env = {
   GOOGLE_CLIENT_ID: "123.apps.googleusercontent.com",
@@ -21,13 +22,14 @@ async function start() {
     async query<T>(sql: string, params?: unknown[]) { return (await pg.query<T>(sql, params)).rows as T[]; },
     async exec(sql) { await pg.exec(sql); },
     close: () => pg.close(),
+    transaction: (fn) => pgliteTransaction(pg, fn),
   };
   await migrate(db);
   const sent: { to: string; code: string }[] = [];
   const app = createApp({
     cfg,
     store: createStore(db),
-    mailer: { async sendLoginCode(to, code) { sent.push({ to, code }); } },
+    mailer: { enabled: true, async sendLoginCode(to, code) { sent.push({ to, code }); }, async send() {} },
     async verifyGoogle(c) {
       if (c !== "valid-credential-0000000000") throw new Error("bad");
       return { sub: "g-1", email: "Asha@Example.com", name: "Asha Rao", picture: "https://x/y.png" };
@@ -39,7 +41,7 @@ async function start() {
 }
 
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(url, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", ...headers }, body: JSON.stringify(body) });
+  fetch(url, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", ...headers }, body: JSON.stringify(withTerms(url, body)) });
 
 const cookieOf = (r: Response) => r.headers.get("set-cookie")!.split(";")[0];
 
@@ -52,7 +54,11 @@ test("config rejects missing or weak settings", () => {
   assert.doesNotThrow(() => loadConfig({ ...env, DATABASE_URL: "" }));
   assert.throws(() => loadConfig({ ...env, DATABASE_URL: "", NODE_ENV: "production", SMTP_HOST: "h", SMTP_USER: "u", SMTP_PASS: "p", MAIL_FROM: "a@b.c" }), /DATABASE_URL/);
   assert.throws(() => loadConfig({ ...env, GOOGLE_CLIENT_ID: "nope" }), /GOOGLE_CLIENT_ID/);
-  assert.throws(() => loadConfig({ ...env, NODE_ENV: "production" }), /SMTP_HOST/);
+  assert.throws(() => loadConfig({ ...env, NODE_ENV: "production", SMTP_HOST: "h" }), /SMTP_USER/);
+  assert.doesNotThrow(() => loadConfig({ ...env, NODE_ENV: "production" }));
+  assert.throws(() => loadConfig({ ...env, RAZORPAY_KEY_ID: "rzp_test_1" }), /RAZORPAY_KEY_SECRET/);
+  assert.equal(loadConfig({ ...env, RAZORPAY_KEY_ID: "rzp_test_1", RAZORPAY_KEY_SECRET: "s" }).billingMode, "pass");
+  assert.equal(loadConfig(env).billingMode, "off");
   assert.doesNotThrow(() => loadConfig({ ...env, GOOGLE_CLIENT_ID: "" })); // Google is optional
 });
 
@@ -138,7 +144,7 @@ test("email code: locked after 5 wrong attempts, even with the right code", asyn
   const wrong = code === "000000" ? "111111" : "000000";
   for (let i = 0; i < 5; i++) await post(`${s.base}/api/auth/email/verify`, { email: "lock@example.com", code: wrong });
   const r = await post(`${s.base}/api/auth/email/verify`, { email: "lock@example.com", code });
-  assert.equal(r.status, 401);
+  assert.equal(r.status, 429); // the per-email limit (5 attempts) has been reached
   await s.close();
 });
 
