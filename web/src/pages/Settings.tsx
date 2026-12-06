@@ -118,7 +118,7 @@ export default function Settings() {
       </div>
       <ErrorLine msg={error} />
 
-      <section aria-label="Alerts">
+      <section aria-label="Alerts" id="alerts">
         <Row title="Pause all alerts" hint="Matches still appear in Jobs.">
           <Toggle on={p.alertsPaused} label="Pause all alerts" disabled={busy !== null} onChange={(v) => save("paused", { paused: v }, v ? "Alerts paused" : "Alerts on")} />
         </Row>
@@ -154,7 +154,7 @@ export default function Settings() {
       )}
 
       <div className="more-list">
-        <More title="Telegram alerts per day" hint={p.maxAlertsPerDay === null ? "No limit" : `Up to ${p.maxAlertsPerDay}`}>
+        <More id="limit" title="Telegram alerts per day" hint={p.maxAlertsPerDay === null ? "No limit" : `Up to ${p.maxAlertsPerDay}`}>
           <label className="hx-check">
             <input type="checkbox" checked={p.maxAlertsPerDay === null} disabled={busy !== null}
               onChange={(e) => save("limit", { maxAlertsPerDay: e.target.checked ? null : 10 }, e.target.checked ? "No limit on Telegram alerts" : "Up to 10 Telegram alerts a day")} />
@@ -170,7 +170,7 @@ export default function Settings() {
           <p className="hx-hint">WhatsApp alerts are coming soon and are not available yet.</p>
         </More>
 
-        <More title="Plan and renewal" hint={sub ? `${sub.planName}, ${sub.autoRenews && !sub.cancelAtPeriodEnd ? "renews" : "ends"} ${fmtDate(sub.periodEnd)}` : "No plan yet"}>
+        <More id="renewal" title="Plan and renewal" hint={sub ? `${sub.planName}, ${sub.autoRenews && !sub.cancelAtPeriodEnd ? "renews" : "ends"} ${fmtDate(sub.periodEnd)}` : "No plan yet"}>
           <div className="hx-row">
             <Link className="hx-link" to="/plans">Plans and payment</Link>
             <Link className="hx-link" to="/refunds">Refund policy</Link>
@@ -179,7 +179,7 @@ export default function Settings() {
           <p className="hx-hint">Billing questions: <a href={`mailto:${support}`}>{support}</a></p>
         </More>
 
-        <More title={p.gotJobAt ? "You are not looking right now" : "Got a job?"} hint={p.gotJobAt ? `Alerts stopped on ${fmtDate(p.gotJobAt)}` : "Stop alerts and payments"}>
+        <More id="gotjob" title={p.gotJobAt ? "You are not looking right now" : "Got a job?"} hint={p.gotJobAt ? `Alerts stopped on ${fmtDate(p.gotJobAt)}` : "Stop alerts and payments"}>
           {p.gotJobAt ? (
             <>
               <p>Congratulations. You can start alerts again any time.</p>
@@ -193,7 +193,7 @@ export default function Settings() {
           )}
         </More>
 
-        <More title="Privacy and your data" hint="Usage records, offers, download, delete">
+        <More id="privacy" title="Privacy and your data" hint="Usage records, offers, download, delete">
           <div>
             <Row title="Record which features I use" hint="Pages and buttons, never what you type. Kept to fix problems. Turning this off stops new records. The sign-in security log is always kept.">
               <Toggle on={!!analytics?.enabled} label="Record which features I use" disabled={!analytics || busy !== null}
@@ -216,7 +216,7 @@ export default function Settings() {
           </div>
         </More>
 
-        <More title="Appearance" hint={theme === "system" ? "Same as your device" : theme === "light" ? "Light" : "Dark"}>
+        <More id="appearance" title="Appearance" hint={theme === "system" ? "Same as your device" : theme === "light" ? "Light" : "Dark"}>
           <div className="hx-chips" role="radiogroup" aria-label="Theme">
             {(["system", "light", "dark"] as Theme[]).map((t) => (
               <button key={t} type="button" className="hx-chip" role="radio" aria-checked={theme === t} aria-pressed={theme === t}

@@ -309,10 +309,9 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       signIns: signins, activeDays, usageEvents: telemetry, aiUsage });
   });
 
-  /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
-  app.delete("/api/account", ...write, async (req, res) => {
-    const u = U(req);
-    try { await billing.cancel(u.id, "account_deleted"); } catch (e) { console.error("cancel on delete failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); return; }
+  /** Erases a person and everything stored about them (DPDP: right to erasure). Used by the person and by the admin. */
+  const eraseUser = async (u: { id: string; email: string }, reason: string) => {
+    await billing.cancel(u.id, reason);
     // Payment ledger rows are kept for 8 years (books of account) but lose the person's id and email.
     // One transaction: if the final delete fails, nothing is anonymised and the account is intact.
     await db.transaction(async (tx) => {
@@ -322,6 +321,12 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
       await tx.query("delete from signin_log where email_key = $1", [emailKey(cfg.jwtSecret, u.email)]);
       await tx.query("delete from users where id = $1", [u.id]); // cascades to profile, matches, payments, notifications, credits, chat, events, feedback
     });
+  };
+
+  /** Deletes the account and everything stored about the person (DPDP: right to erasure). */
+  app.delete("/api/account", ...write, async (req, res) => {
+    const u = U(req);
+    try { await eraseUser(u, "account_deleted"); } catch (e) { console.error("account delete failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); return; }
     res.clearCookie("hirely_session", { path: "/" });
     res.status(204).end();
   });
@@ -520,10 +525,36 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
   app.get("/api/admin/users", g.requireUser, requireAdmin, async (_req, res) => {
     res.json({ users: await db.query(
       `select u.id, u.name, u.email, u.created_at as "createdAt", p.roles, p.got_job_at as "gotJobAt", p.home_country as "homeCountry", p.looking_for as "lookingFor",
-         p.mobile_number as "mobileNumber", p.mobile_consent_at as "mobileConsentAt", p.max_alerts_per_day as "maxAlertsPerDay",
+         p.mobile_number as "mobileNumber", p.mobile_consent_at as "mobileConsentAt", p.max_alerts_per_day as "maxAlertsPerDay", p.alerts_paused as "alertsPaused", p.onboarded_at as "onboardedAt",
          (select plan from subscriptions s where s.user_id = u.id and s.status = 'active' and s.current_period_end > now() order by current_period_end desc limit 1) as plan,
          (select count(*)::int from matches m where m.user_id = u.id) as matches
        from users u left join profiles p on p.user_id = u.id order by u.created_at desc limit 300`) });
+  });
+
+  /** Admin: pause or resume one person's alerts (they keep their account and plan). */
+  app.patch("/api/admin/users/:id/alerts", ...write, requireAdmin, async (req, res) => {
+    const paused = req.body?.paused;
+    if (typeof paused !== "boolean" || !/^[0-9a-f-]{36}$/i.test(req.params.id)) { res.status(400).json({ error: "bad_request" }); return; }
+    const done = await db.query("update profiles set alerts_paused = $2 where user_id = $1 returning user_id", [req.params.id, paused]);
+    if (!done.length) { res.status(404).json({ error: "not_found" }); return; }
+    await db.query("insert into admin_audit (admin_email, action, target, after_state) values ($1, $2, $3, $4::jsonb)", [U(req).email, paused ? "user_alerts_paused" : "user_alerts_resumed", req.params.id, JSON.stringify({ paused })]);
+    res.json({ ok: true, paused });
+  });
+
+  /**
+   * Admin: delete a person and everything stored about them. The admin must type the person's email, an admin account
+   * can never be deleted here, and the audit log keeps only the id (no name or email) so the erasure is real.
+   */
+  app.delete("/api/admin/users/:id", ...write, requireAdmin, async (req, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) { res.status(400).json({ error: "bad_request" }); return; }
+    const target = (await db.query<{ id: string; email: string }>("select id, email from users where id = $1", [req.params.id]))[0];
+    if (!target) { res.status(404).json({ error: "not_found" }); return; }
+    if (cfg.adminEmails.includes(target.email.toLowerCase())) { res.status(403).json({ error: "cannot_delete_admin" }); return; }
+    if (String(req.body?.confirmEmail ?? "").trim().toLowerCase() !== target.email.toLowerCase()) { res.status(400).json({ error: "confirm_email_mismatch" }); return; }
+    const plan = (await db.query<{ plan: string }>("select plan from subscriptions where user_id = $1 and status = 'active' and current_period_end > now() limit 1", [target.id]))[0]?.plan ?? null;
+    try { await eraseUser(target, "deleted_by_admin"); } catch (e) { console.error("admin delete failed:", (e as Error).message); res.status(502).json({ error: "cancel_failed" }); return; }
+    await db.query("insert into admin_audit (admin_email, action, target, after_state) values ($1, 'user_deleted', $2, $3::jsonb)", [U(req).email, target.id, JSON.stringify({ hadPlan: plan })]);
+    res.json({ ok: true });
   });
 
   mountRelaunch(app, deps, g, { write, requireAdmin, one, U });

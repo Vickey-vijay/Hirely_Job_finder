@@ -10,7 +10,7 @@ import { isValidTimeZone } from "../time.js";
 import { isSeniorTitle, type ResumeParse } from "./parse.js";
 
 export type Kind = "single" | "multi" | "number" | "bool";
-export type Option = { value: string; label: string };
+export type Option = { value: string; label: string; /** A heading the screen groups this choice under, so long lists are not one endless scroll. */ group?: string };
 export type Question = {
   key: string;
   kind: Kind;
@@ -100,6 +100,24 @@ function found(c: IntakeCtx, key: string): { text: string | null; confidence: "h
   }
 }
 
+
+/** Headings for the long lists. Roles and skills follow the field they belong to; cities and countries follow the region. */
+const FIELD_OF_ROLE = new Map<string, string>();
+const FIELD_OF_SKILL = new Map<string, string>();
+for (const d of DOMAINS) { for (const r of d.roles) if (!FIELD_OF_ROLE.has(r)) FIELD_OF_ROLE.set(r, d.name); for (const k of d.skills) if (!FIELD_OF_SKILL.has(k)) FIELD_OF_SKILL.set(k, d.name); }
+const REGION_OF_CITY: Record<string, string[]> = {
+  "India, South": ["Bengaluru", "Hyderabad", "Chennai", "Kochi", "Coimbatore", "Thiruvananthapuram", "Visakhapatnam", "Mysuru", "Madurai", "Mangaluru", "Hubballi", "Belagavi", "Vijayawada", "Guntur", "Tirupati", "Warangal", "Salem", "Tiruchirappalli", "Tirunelveli", "Erode", "Vellore", "Puducherry", "Kozhikode", "Thrissur"],
+  "India, West": ["Pune", "Mumbai", "Ahmedabad", "Navi Mumbai", "Thane", "Vadodara", "Surat", "Rajkot", "Nashik", "Aurangabad", "Nagpur", "Goa"],
+  "India, North": ["Delhi", "Gurugram", "Noida", "Ghaziabad", "Faridabad", "Greater Noida", "Chandigarh", "Mohali", "Jaipur", "Lucknow", "Dehradun", "Amritsar", "Ludhiana", "Kanpur", "Varanasi", "Agra", "Jodhpur", "Udaipur"],
+  "India, East and Central": ["Kolkata", "Bhubaneswar", "Patna", "Ranchi", "Raipur", "Guwahati", "Indore", "Bhopal", "Gwalior", "Jabalpur", "Jamshedpur", "Siliguri"],
+  "Middle East": ["Dubai", "Abu Dhabi", "Doha", "Riyadh"],
+  "Asia Pacific": ["Singapore", "Kuala Lumpur", "Tokyo", "Hong Kong", "Sydney", "Melbourne", "Auckland"],
+  "Europe": ["London", "Manchester", "Dublin", "Berlin", "Munich", "Amsterdam", "Paris", "Zurich", "Stockholm", "Warsaw", "Madrid", "Barcelona", "Lisbon"],
+  "North America": ["Toronto", "Vancouver", "Montreal", "New York", "San Francisco", "Seattle", "Austin", "Boston", "Chicago", "Los Angeles"],
+};
+const REGION_BY_CITY = new Map<string, string>(Object.entries(REGION_OF_CITY).flatMap(([g, cs]) => cs.map((c) => [c, g] as [string, string])));
+const POPULAR_COUNTRIES = ["IN", "US", "GB", "CA", "AU", "SG", "AE", "DE"];
+
 /** The found-text fields of a question, from the resume reading. */
 const fx = (c: IntakeCtx, key: string) => { const f = found(c, key); return { foundText: f.text, confidence: f.confidence }; };
 
@@ -113,7 +131,13 @@ function coreQuestions(c: IntakeCtx): Omit<Question, "answered" | "contradiction
   const work = (c.answers.work_countries ?? prefill(c, "work_countries")) as string[];
   const totalRaw = numeric(c.answers.total_years ?? prefill(c, "total_years")) ?? 0;
   const suggested = (c.parse?.titles ?? []).map((t) => t.value); // the person's own roles first, then the standard list
-  const roleOptions = [...new Set([...suggested, ...ALL_ROLES, ...(interns ? INTERNSHIP_ROLES : [])])].map((r) => ({ value: r, label: r }));
+  const suggestedSet = new Set(suggested);
+  const roleOptions: Option[] = [...new Set([...suggested, ...ALL_ROLES, ...(interns ? INTERNSHIP_ROLES : [])])]
+    .map((r) => ({ value: r, label: r, group: suggestedSet.has(r) ? "From your resume" : FIELD_OF_ROLE.get(r) ?? "Internships" }));
+  const foundSkills = new Set((c.parse?.skills ?? []).map((x) => x.value));
+  const skillOptions: Option[] = [...new Set([...foundSkills, ...ALL_SKILLS])].map((k) => ({ value: k, label: k, group: foundSkills.has(k) ? "From your resume" : FIELD_OF_SKILL.get(k) ?? "Other" }));
+  const countryOptions: Option[] = COUNTRIES.map((x) => ({ value: x.code, label: x.name, group: POPULAR_COUNTRIES.includes(x.code) ? "Popular" : "All countries, A to Z" }));
+  const cityOptions: Option[] = CITIES.map((x) => ({ value: x, label: x, group: REGION_BY_CITY.get(x) ?? "Other" }));
   const qs: Omit<Question, "answered" | "contradiction">[] = [
     { key: "looking_for", kind: "single", prompt: "Are you looking for jobs, internships, or both?", options: LOOKING_OPTIONS, value: prefill(c, "looking_for"), ...fx(c, "looking_for") },
     { key: "roles", kind: "multi", max: 3, prompt: "Which job roles do you want? Up to three.", options: roleOptions, value: prefill(c, "roles"), ...fx(c, "roles") },
@@ -124,19 +148,19 @@ function coreQuestions(c: IntakeCtx): Omit<Question, "answered" | "contradiction
     qs.push({ key: "field_years", kind: "number", prompt: "How many of those years were in the field of your target role?", value: prefill(c, "field_years"), foundText: null, confidence: null });
   }
   qs.push(
-    { key: "skills", kind: "multi", max: 40, prompt: "Which skills do you use? Pick from the list or type your own.", options: ALL_SKILLS.map((s) => ({ value: s, label: s })), value: prefill(c, "skills"), ...fx(c, "skills") },
-    { key: "home_country", kind: "single", prompt: "Which country do you live in now?", options: COUNTRIES.map((x) => ({ value: x.code, label: x.name })), value: prefill(c, "home_country"), ...fx(c, "home_country") },
-    { key: "work_countries", kind: "multi", max: 10, prompt: "Which countries can you work in?", options: COUNTRIES.map((x) => ({ value: x.code, label: x.name })), value: prefill(c, "work_countries"), foundText: null, confidence: null },
+    { key: "skills", kind: "multi", max: 40, prompt: "Which skills do you use? Pick from the list or type your own.", options: skillOptions, value: prefill(c, "skills"), ...fx(c, "skills") },
+    { key: "home_country", kind: "single", prompt: "Which country do you live in now?", options: countryOptions, value: prefill(c, "home_country"), ...fx(c, "home_country") },
+    { key: "work_countries", kind: "multi", max: 10, prompt: "Which countries can you work in?", options: countryOptions, value: prefill(c, "work_countries"), foundText: null, confidence: null },
   );
   if (home && work.some((w) => w !== home)) {
     qs.push({ key: "needs_sponsorship", kind: "bool", prompt: "Will you need a work visa or sponsorship to work in one of those other countries?", value: prefill(c, "needs_sponsorship"), foundText: null, confidence: null });
   }
   qs.push(
     { key: "remote_pref", kind: "single", prompt: "Do you want remote, hybrid, on-site, or any?", options: REMOTE_OPTIONS, value: prefill(c, "remote_pref"), foundText: null, confidence: null },
-    { key: "locations", kind: "multi", max: 15, prompt: "Which cities do you prefer? Optional. Pick from the list or type your own.", options: CITIES.map((x) => ({ value: x, label: x })), value: prefill(c, "locations"), ...fx(c, "locations") },
+    { key: "locations", kind: "multi", max: 15, prompt: "Which cities do you prefer? Optional. Pick from the list or type your own.", options: cityOptions, value: prefill(c, "locations"), ...fx(c, "locations") },
     { key: "expected_salary", kind: "number", max: SALARY_MAX, prompt: interns
-        ? `What monthly or yearly stipend are you hoping for, as a yearly amount in ${salaryCurrency(home)}? Enter 0 for no preference.`
-        : `What yearly salary package are you hoping for, in ${salaryCurrency(home)}? Enter 0 for no preference.`, value: prefill(c, "expected_salary"), foundText: null, confidence: null },
+        ? (salaryCurrency(home) === "INR" ? "What stipend are you hoping for, as a yearly amount in lakhs (LPA)? For example 1.2 for 1,20,000 a year. Enter 0 for no preference." : `What monthly or yearly stipend are you hoping for, as a yearly amount in ${salaryCurrency(home)}? Enter 0 for no preference.`)
+        : (salaryCurrency(home) === "INR" ? "What yearly salary package are you hoping for, in lakhs (LPA)? For example 12 or 8.5. Enter 0 for no preference." : `What yearly salary package are you hoping for, in ${salaryCurrency(home)}? Enter 0 for no preference.`), value: prefill(c, "expected_salary"), foundText: null, confidence: null },
     { key: "timezone", kind: "single", prompt: "Which time zone should your 9 AM morning summary use?", options: TZ_OPTIONS, value: prefill(c, "timezone"), foundText: null, confidence: null },
   );
   return qs;

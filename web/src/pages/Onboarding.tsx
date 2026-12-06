@@ -4,6 +4,10 @@ import { api, errorText, MOBILE_CONSENT_TEXT, mobileKey, type IntakeView, type O
 import { useAccount } from "../account";
 import { AppFrame, ErrorLine, Loading, More, useApp } from "../components/app";
 import Pet from "../design/Pet";
+import PhoneInput from "../components/PhoneInput";
+import GroupedChoices from "../components/GroupedChoices";
+import { inRupees, lakhsPreview, toLakhs } from "../salary";
+import JobMeta from "../components/JobMeta";
 
 type Stage = "resume" | "chat" | "summary" | "preview";
 
@@ -211,7 +215,7 @@ export default function Onboarding() {
                 <li key={`${i}-${ex.title}-${ex.company}`} className="hx-stack tight" style={{ padding: "16px 0" }}>
                   <p className="company">{ex.company}</p>
                   <p>{ex.title}</p>
-                  <p className="hx-sub">{ex.location ? `${ex.location} · ` : ""}Fit {ex.score}/10</p>
+                  <JobMeta location={ex.location} score={ex.score} />
                 </li>
               ))}
             </ul>
@@ -243,8 +247,8 @@ function MobileStep({ saved, onSaved }: { saved: string | null; onSaved: () => P
         <>
           <label className="hx-field">
             <span>Mobile number (needed to finish)</span>
-            <input className="hx-input" type="tel" inputMode="tel" autoComplete="tel" value={value} placeholder="+91 98765 43210" onChange={(e) => setValue(e.target.value)} />
-            <span className="hx-hint">Start with + and the country code.</span>
+            <PhoneInput value={value} onChange={setValue} />
+            <span className="hx-hint">India (+91) is chosen for you. Tap the code to change the country.</span>
           </label>
           <label className="hx-check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
@@ -318,7 +322,8 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
   q: Question; busy: boolean; onAnswer: (v: unknown) => void; onBack?: () => void; canBack: boolean; onCancelEdit?: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>(() => (Array.isArray(q.value) ? (q.value as string[]) : []));
-  const [text, setText] = useState(typeof q.value === "number" ? String(q.value) : "");
+  const lakhs = q.key === "expected_salary" && /lakhs/.test(q.prompt);
+  const [text, setText] = useState(typeof q.value === "number" ? (lakhs ? toLakhs(q.value) : String(q.value)) : "");
   const [custom, setCustom] = useState("");
   const [filter, setFilter] = useState("");
   const [localErr, setLocalErr] = useState("");
@@ -349,11 +354,18 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
         </div>
       )}
       {!askPrefill && q.kind === "single" && q.options && (
-        <div className="hx-chips" role="group" aria-label={q.prompt}>
-          {q.options.map((o) => (
-            <button key={o.value} type="button" className="hx-chip" aria-pressed={q.value === o.value} disabled={busy} onClick={() => submit(o.value)}>{o.label}</button>
-          ))}
-        </div>
+        q.options.some((o) => o.group) ? (
+          <div className="hx-stack">
+            <input className="hx-input" placeholder="Search the list" aria-label="Search the list" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <GroupedChoices label={q.prompt} options={q.options} chosen={typeof q.value === "string" ? [q.value] : []} filter={filter} disabled={busy} showChosen={false} onPick={(v) => submit(v)} />
+          </div>
+        ) : (
+          <div className="hx-chips" role="group" aria-label={q.prompt}>
+            {q.options.map((o) => (
+              <button key={o.value} type="button" className="hx-chip" aria-pressed={q.value === o.value} disabled={busy} onClick={() => submit(o.value)}>{o.label}</button>
+            ))}
+          </div>
+        )
       )}
       {!askPrefill && q.kind === "bool" && (
         <div className="hx-chips">
@@ -362,28 +374,21 @@ function QuestionInput({ q, busy, onAnswer, onBack, canBack, onCancelEdit }: {
         </div>
       )}
       {!askPrefill && q.kind === "number" && (
-        <form className="hx-stack" onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(n); }}>
+        <form className="hx-stack" onSubmit={(e) => { e.preventDefault(); const n = Number(text); if (text.trim() === "" || !Number.isFinite(n)) { setLocalErr("Enter a number."); return; } submit(lakhs ? inRupees(n) : n); }}>
           <label className="hx-field" style={{ maxWidth: 240 }}>
             <span className="sr">Answer</span>
-            <input className="hx-input" type="number" inputMode="decimal" min={0} max={q.max ?? 50} step={q.key === "expected_salary" ? 1 : 0.5}
+            <input className="hx-input" type="number" inputMode="decimal" min={0} max={lakhs ? 1000 : (q.max ?? 50)} step={lakhs ? 0.5 : q.key === "expected_salary" ? 1 : 0.5}
               value={text} onChange={(e) => setText(e.target.value)} autoFocus aria-describedby="num-hint" />
           </label>
-          <span id="num-hint" className="hx-hint">{q.key === "expected_salary" ? "A yearly amount, numbers only. Enter 0 for no preference." : `Between 0 and ${q.max ?? 50}.`}</span>
+          <span id="num-hint" className="hx-hint">{lakhs ? (lakhsPreview(text) || "In lakhs per year. Type 12 for 12 lakhs. Enter 0 for no preference.") : q.key === "expected_salary" ? "A yearly amount, numbers only. Enter 0 for no preference." : `Between 0 and ${q.max ?? 50}.`}</span>
           <div><button type="submit" className="hx-pill" disabled={busy} data-t="onboarding-answer">{busy ? <span className="hx-spin" aria-hidden /> : null} Save</button></div>
         </form>
       )}
       {!askPrefill && q.kind === "multi" && q.options && (
         <div className="hx-stack">
           <input className="hx-input" placeholder="Search or type your own" aria-label="Search the list" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <div className="hx-chips scroll" role="group" aria-label={q.prompt}>
-            {q.options
-              .filter((o) => o.label.toLowerCase().includes(filter.toLowerCase()))
-              .slice(0, 250)
-              .map((o) => (
-                <button key={o.value} type="button" className="hx-chip" aria-pressed={picked.includes(o.value)} disabled={busy}
-                  onClick={() => setPicked((p) => (p.includes(o.value) ? p.filter((x) => x !== o.value) : p.length >= (q.max ?? 10) ? p : [...p, o.value]))}>{o.label}</button>
-              ))}
-          </div>
+          <GroupedChoices label={q.prompt} options={q.options} chosen={picked} filter={filter} disabled={busy}
+            onPick={(v) => setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : p.length >= (q.max ?? 10) ? p : [...p, v]))} />
           {q.key !== "work_countries" && (
             <div>
               <input className="hx-input" placeholder="Not in the list? Type it, press Enter" aria-label="Add your own" value={custom} onChange={(e) => setCustom(e.target.value)}

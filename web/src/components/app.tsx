@@ -1,3 +1,4 @@
+import { BackBar, FinderButton, ScrollTop } from "./Finder";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Briefcase, ChatCircle, House, Sparkle, UserCircle } from "@phosphor-icons/react";
@@ -86,6 +87,7 @@ export function AppFrame({ wide = false, labelledBy, children }: { wide?: boolea
       <a href="#main" className="skip">Skip to content</a>
       <header className="top">
         <Brand to="/dashboard" />
+        <FinderButton />
         <nav className="nav app-nav" aria-label="Main">
           {NAV.map(({ to, label, Icon, also }) => {
             const inside = also.some((a) => pathname === a || pathname.startsWith(`${a}/`));
@@ -98,7 +100,9 @@ export function AppFrame({ wide = false, labelledBy, children }: { wide?: boolea
           })}
         </nav>
       </header>
+      <BackBar />
       <main id="main" tabIndex={-1} className={`hx-main ${wide ? "wide" : ""}`} aria-labelledby={labelledBy}>{children}</main>
+      <ScrollTop />
     </>
   );
 }
@@ -180,8 +184,14 @@ export function ErrorLine({ msg }: { msg: string }) {
 
 /** One "show more" line. `hint` says what is inside, so people need not open it to know. */
 export function More({ title, hint, open, id, t, children }: { title: string; hint?: ReactNode; open?: boolean; id?: string; t?: string; children: ReactNode }) {
+  const { hash } = useLocation();
+  const ref = useRef<HTMLDetailsElement>(null);
+  // Arriving from "Find anything" with #id: open this section and bring it into view.
+  useEffect(() => {
+    if (id && hash === `#${id}` && ref.current) { ref.current.open = true; ref.current.scrollIntoView({ block: "start" }); }
+  }, [hash, id]);
   return (
-    <details className="more" id={id} open={open}>
+    <details className="more" id={id} open={open} ref={ref}>
       <summary onClick={() => { if (t) usage("click", t); }}><span>{title}{hint ? <small>{hint}</small> : null}</span></summary>
       <div className="body">{children}</div>
     </details>

@@ -128,3 +128,34 @@ test("no more than three AI calls per person run at once; the fourth is refused 
     assert.equal(used, 3, "only the three calls that ran took credits");
   } finally { release(); await h.close(); }
 });
+
+test("admin can pause a person's alerts and delete a person, with the email typed and no trace in the audit log", async () => {
+  const h = await startHarness({ ADMIN_EMAILS: ADMIN, ALLOW_MOCK_PAYMENTS: "false" });
+  try {
+    const boss = await h.user(ADMIN);
+    const a = await h.user("asha@example.com");
+    await h.db.query("insert into profiles (user_id) values ($1) on conflict do nothing", [a.id]);
+
+    const nobody = await a.send("DELETE", `/api/admin/users/${boss.id}`, { confirmEmail: ADMIN });
+    assert.equal(nobody.status, 403, "a non-admin cannot delete anyone");
+
+    const pause = await boss.send("PATCH", `/api/admin/users/${a.id}/alerts`, { paused: true });
+    assert.equal(pause.status, 200, JSON.stringify(pause.body));
+    assert.equal((await h.db.query<{ p: boolean }>("select alerts_paused as p from profiles where user_id = $1", [a.id]))[0].p, true);
+
+    const self = await boss.send("DELETE", `/api/admin/users/${boss.id}`, { confirmEmail: ADMIN });
+    assert.equal(self.status, 403, "an admin account is never deleted here");
+    assert.equal(self.body.error, "cannot_delete_admin");
+
+    const wrong = await boss.send("DELETE", `/api/admin/users/${a.id}`, { confirmEmail: "other@example.com" });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.error, "confirm_email_mismatch");
+
+    const ok = await boss.send("DELETE", `/api/admin/users/${a.id}`, { confirmEmail: a.email });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal((await h.db.query("select 1 from users where id = $1", [a.id])).length, 0);
+    const audit = await h.db.query<{ target: string; after_state: unknown }>("select target, after_state from admin_audit where action = 'user_deleted'");
+    assert.equal(audit.length, 1);
+    assert.ok(!JSON.stringify(audit).includes("asha@example.com"), "the audit log keeps no email");
+  } finally { await h.close(); }
+});

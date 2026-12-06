@@ -75,7 +75,7 @@ export type Credits = {
   grants: { id: string; source: "trial" | "plus_month" | "pack"; amount: number; used: number; remaining: number; grantedAt: string; expiresAt: string }[];
 };
 
-export type Option = { value: string; label: string };
+export type Option = { value: string; label: string; group?: string };
 export type Question = {
   key: string; label: string; kind: "single" | "multi" | "number" | "bool"; prompt: string;
   options: Option[] | null; max: number | null; value: unknown; answered: boolean; contradiction: boolean;
@@ -181,6 +181,8 @@ const MESSAGES: Record<string, string> = {
   age_confirmation_required: "Please confirm that you are 18 or older to continue.",
   too_many_failed_signins: "Too many failed sign-ins. Please wait 15 minutes and try again.",
   tailor_in_progress: "Your resume for this job is already being written. Wait a moment.",
+  cannot_delete_admin: "An admin account cannot be deleted here.",
+  confirm_email_mismatch: "The email you typed does not match this person.",
   google_account_conflict: "This email is already linked to a different Google account.",
   google_login_disabled: "Google sign-in is not switched on yet.",
   invalid_google_token: "Google sign-in did not go through. Please try again.",
@@ -335,6 +337,8 @@ export const api = {
     addSource: (b: { kind: string; token: string; company: string }) => call("POST", "/api/admin/sources", b),
     toggleSource: (id: string, enabled: boolean) => call("PATCH", `/api/admin/sources/${id}`, { enabled }),
     users: () => call<{ users: any[] }>("GET", "/api/admin/users"),
+    pauseUserAlerts: (id: string, paused: boolean) => call<{ ok: true }>("PATCH", `/api/admin/users/${id}/alerts`, { paused }),
+    deleteUser: (id: string, confirmEmail: string) => call<{ ok: true }>("DELETE", `/api/admin/users/${id}`, { confirmEmail }),
     niches: (status: "open" | "added" | "all") => call<{ supportEmail: string; mailConfigured: boolean; requests: any[] }>("GET", `/api/admin/niche-requests${qs({ status })}`),
     markAdded: (id: string) => call<{ ok: true; emailed: boolean }>("POST", `/api/admin/niche-requests/${encodeURIComponent(id)}/added`, {}),
     ai: () => call<{ month: string; spentRs: number; ceilingRs: number; paused: boolean; activeCreditUsers: number; events: any[] }>("GET", "/api/admin/ai"),

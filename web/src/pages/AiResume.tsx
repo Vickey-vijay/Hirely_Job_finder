@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText, fmtDate, type Match, type ResumeCheck } from "../api";
 import { useAccount } from "../account";
+import JobMeta from "../components/JobMeta";
 import { AI_SOON, AI_TOOLS_LIVE } from "../features";
 import { AppFrame, CreditsLine, ErrorLine, Loading, useApp } from "../components/app";
 
@@ -208,7 +209,7 @@ export default function AiResume() {
                 <li key={p.matchId}>
                   <Link className="item" to={`/jobs?job=${encodeURIComponent(p.matchId)}`} data-t="ai-open-pick">
                     <span className="company">{p.company}</span>
-                    <span>{p.title}{p.location ? `, ${p.location}` : ""} · Fit {p.score}/10</span>
+                    <span>{p.title}</span><JobMeta location={p.location} score={p.score} />
                     <span className="hx-sub">{p.reason}</span>
                     <span className="end" aria-hidden>&rsaquo;</span>
                   </Link>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Pause, Play, Trash } from "@phosphor-icons/react";
 import { api, errorText, fmtDate, rupees } from "../api";
 import { useAccount } from "../account";
 import { AdminFrame, AppFrame, ConfirmDialog, ErrorLine, Loading, useApp } from "../components/app";
@@ -55,7 +56,24 @@ function Users() {
   const [users, setUsers] = useState<any[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => { api.admin.users().then((r) => setUsers(r.users)).catch((e) => setError(errorText(e))); }, []);
+  const { toast } = useApp();
   const [access, setAccess] = useState<"all" | "basic" | "plus" | "none">("all");
+  const [del, setDel] = useState<any | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reload = () => api.admin.users().then((r) => setUsers(r.users)).catch((e) => setError(errorText(e)));
+  const togglePause = async (u: any) => {
+    setError("");
+    try { await api.admin.pauseUserAlerts(u.id, !u.alertsPaused); toast(u.alertsPaused ? "Alerts resumed" : "Alerts paused"); await reload(); }
+    catch (e) { setError(errorText(e)); }
+  };
+  const doDelete = async () => {
+    if (!del) return;
+    setBusy(true); setError("");
+    try { await api.admin.deleteUser(del.id, typed.trim()); toast("Person deleted"); setDel(null); setTyped(""); await reload(); }
+    catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
+  };
   if (!users && !error) return <Loading label="Loading users" />;
   const all = users ?? [];
   const planOf = (u: any) => String(u.plan ?? "none").toLowerCase();
@@ -71,14 +89,31 @@ function Users() {
         ))}
       </div>
       <p className="hx-hint">Mobile numbers are shown here only, for the owner. They are never written to logs.</p>
+      {del && (
+        <ConfirmDialog danger busy={busy} title="Delete this person?" confirmLabel="Delete for good" onCancel={() => { if (!busy) setDel(null); }} onConfirm={() => { if (typed.trim().toLowerCase() === String(del.email).toLowerCase()) doDelete(); }}
+          body={<>
+            <p>This erases <b>{del.email}</b>: profile, resume, matches, alerts, credits and chats. Any plan is cancelled. Payment records stay for the books, without their name or email. It cannot be undone.</p>
+            <label className="hx-field"><span>Type their email to confirm</span>
+              <input className="hx-input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+            {typed.trim() !== "" && typed.trim().toLowerCase() !== String(del.email).toLowerCase() && <p className="hx-hint">The email does not match yet.</p>}
+          </>} />
+      )}
       <div className="hx-scroll">
         <table className="hx-table">
-          <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Joined</th><th>Plan</th><th>Roles</th><th className="num">Matches</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Mobile</th><th>Joined</th><th>Plan</th><th>Roles</th><th className="num">Matches</th><th>Control</th></tr></thead>
           <tbody>
             {shown.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}</td><td>{u.email}</td><td>{u.mobileNumber ?? "-"}</td><td>{fmtDate(u.createdAt)}</td><td>{u.plan ?? "no plan"}</td>
                 <td>{(u.roles ?? []).join(", ") || "-"}</td><td className="num">{u.matches}</td>
+                <td><span className="hx-row">
+                  <button type="button" className="hx-pill small quiet" onClick={() => togglePause(u)} title={u.alertsPaused ? "Resume alerts" : "Pause alerts"} aria-label={`${u.alertsPaused ? "Resume" : "Pause"} alerts for ${u.email}`}>
+                    {u.alertsPaused ? <Play size={18} weight="fill" aria-hidden /> : <Pause size={18} weight="fill" aria-hidden />}
+                  </button>
+                  <button type="button" className="hx-pill small quiet" onClick={() => { setDel(u); setTyped(""); setError(""); }} title="Delete this person" aria-label={`Delete ${u.email}`}>
+                    <Trash size={18} aria-hidden />
+                  </button>
+                </span></td>
               </tr>
             ))}
           </tbody>

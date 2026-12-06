@@ -189,7 +189,7 @@ export default function Plans() {
           </More>
         )}
 
-        <More title="Extra AI credits" hint={`${config.creditPack.credits} credits for ${rupees(config.creditPack.pricePaise)}, one time`} t="plans-pack">
+        <More id="credits" title="Extra AI credits" hint={`${config.creditPack.credits} credits for ${rupees(config.creditPack.pricePaise)}, one time`} t="plans-pack">
           <PackFacts config={config} />
           <CreditsLine credits={credits} />
           {!live && <p className="hx-notice">The pack needs an active Basic or Plus plan.</p>}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import JobMeta from "../components/JobMeta";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText, type Match } from "../api";
 import { track, usage } from "../telemetry";
@@ -155,7 +156,7 @@ export default function Jobs() {
                   <button type="button" className="item" aria-current={selected?.id === m.id ? "true" : undefined} onClick={() => choose(m)} data-t="jobs-open">
                     <span className="company">{m.company}</span>
                     <span>{m.title}</span>
-                    <span className="hx-sub">{m.remote ? "Remote" : m.location || "Location not stated"} · Fit {m.score}/10{m.saved ? " · Saved" : ""}</span>
+                    <JobMeta location={m.location} remote={m.remote} score={m.score} saved={m.saved} />
                     <span className="end" aria-hidden>&rsaquo;</span>
                   </button>
                 </li>

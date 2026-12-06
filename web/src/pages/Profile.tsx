@@ -1,3 +1,5 @@
+import PhoneInput from "../components/PhoneInput";
+import { inRupees, lakhsPreview, toLakhs } from "../salary";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, fmtDate, MOBILE_CONSENT_TEXT, mobileKey, type Option } from "../api";
@@ -85,7 +87,7 @@ export default function Profile() {
     setF({
       name: account.user.name ?? "", headline: p.headline ?? "", lookingFor: p.lookingFor ?? "jobs", roles: p.roles ?? [], skills: p.skills ?? [],
       locations: p.locations ?? [], years: String(p.experienceYears ?? 0), homeCountry: p.homeCountry ?? "", workCountries: p.workCountries ?? [],
-      needsSponsorship: !!p.needsSponsorship, remotePref: p.remotePref ?? "any", salary: p.expectedSalary ? String(p.expectedSalary) : "",
+      needsSponsorship: !!p.needsSponsorship, remotePref: p.remotePref ?? "any", salary: p.salaryCurrency === "INR" ? toLakhs(p.expectedSalary) : p.expectedSalary ? String(p.expectedSalary) : "",
       timezone: p.timezone || "Asia/Kolkata", alerts: p.maxAlertsPerDay, mobile: p.mobileNumber ?? "", mobileConsent: false,
     });
   }, [account, f]);
@@ -107,10 +109,12 @@ export default function Profile() {
     e.preventDefault();
     setError("");
     const years = Number(f.years);
-    const salary = f.salary.trim() === "" ? 0 : Number(f.salary);
+    const inr = (CURRENCY[f.homeCountry] ?? "USD") === "INR";
+    const salaryRaw = f.salary.trim() === "" ? 0 : Number(f.salary);
+    const salary = inr ? inRupees(salaryRaw) : salaryRaw;
     if (!f.roles.length) { setError("Add at least one job role."); return; }
     if (!Number.isFinite(years) || years < 0 || years > 50) { setError("Experience must be between 0 and 50 years."); return; }
-    if (!Number.isFinite(salary) || salary < 0) { setError("Salary must be a number, or empty."); return; }
+    if (!Number.isFinite(salaryRaw) || salaryRaw < 0) { setError("Salary must be a number, or empty."); return; }
     if (mobileChanged && !f.mobileConsent) { setError("Tick the box to confirm we can use this mobile number."); return; }
     setBusy(true);
     try {
@@ -147,19 +151,19 @@ export default function Profile() {
 
       <form onSubmit={save} className="hx-stack">
         <div className="more-list">
-          <More title="What you want" hint={list(f.roles)} open>
+          <More id="want" title="What you want" hint={list(f.roles)} open>
             <Segment label="Looking for" value={f.lookingFor} onChange={(v) => set("lookingFor", v)} options={[["jobs", "Jobs"], ["internships", "Internships"], ["both", "Both"]]} />
             <Picker label="Job roles" values={f.roles} onChange={(v) => set("roles", v)} options={opts(roleList)} max={maxRoles}
               hint={maxRoles === 1 ? "Your plan watches one role. Plus watches up to three." : undefined} />
             <Segment label="Work style" value={f.remotePref} onChange={(v) => set("remotePref", v)} options={[["any", "Any"], ["remote", "Remote only"], ["hybrid", "Hybrid"], ["onsite", "On-site"]]} />
             <label className="hx-field">
-              <span>Expected yearly salary ({currency})</span>
-              <input className="hx-input" type="number" min={0} step={1} inputMode="numeric" value={f.salary} placeholder="Leave empty for no preference" onChange={(e) => set("salary", e.target.value)} />
-              <span className="hx-hint">Most employers do not publish salary, so this does not filter your matches yet.</span>
+              <span>Expected yearly salary ({currency === "INR" ? "lakhs per year, LPA" : currency})</span>
+              <input className="hx-input" type="number" min={0} step={currency === "INR" ? 0.5 : 1} inputMode="decimal" value={f.salary} placeholder={currency === "INR" ? "For example 12 for 12 lakhs" : "Leave empty for no preference"} onChange={(e) => set("salary", e.target.value)} />
+              <span className="hx-hint">{currency === "INR" && lakhsPreview(f.salary) ? `${lakhsPreview(f.salary)} ` : ""}Most employers do not publish salary, so this does not filter your matches yet.</span>
             </label>
           </More>
 
-          <More title="Resume" hint={account.profile.hasResume ? `${account.profile.resumeFilename ?? "Uploaded"}${account.profile.resumeUploadedAt ? `, ${fmtDate(account.profile.resumeUploadedAt)}` : ""}` : "No resume yet"}>
+          <More id="resume" title="Resume" hint={account.profile.hasResume ? `${account.profile.resumeFilename ?? "Uploaded"}${account.profile.resumeUploadedAt ? `, ${fmtDate(account.profile.resumeUploadedAt)}` : ""}` : "No resume yet"}>
             <label className="hx-field">
               <span>{account.profile.hasResume ? "Replace your resume" : "Upload your resume"}</span>
               <input className="hx-input hx-file" type="file" disabled={uploading}
@@ -170,11 +174,11 @@ export default function Profile() {
             <ErrorLine msg={resumeError} />
           </More>
 
-          <More title="Skills" hint={list(f.skills)}>
+          <More id="skills" title="Skills" hint={list(f.skills)}>
             <Picker label="Your skills" values={f.skills} onChange={(v) => set("skills", v)} options={opts(skillList)} max={40} />
           </More>
 
-          <More title="Places" hint={f.locations.length ? list(f.locations) : "Any city"}>
+          <More id="places" title="Places" hint={f.locations.length ? list(f.locations) : "Any city"}>
             <label className="hx-field"><span>Country you live in</span>
               <select className="hx-input" value={f.homeCountry} onChange={(e) => set("homeCountry", e.target.value)}>
                 <option value="">Choose a country</option>
@@ -188,13 +192,13 @@ export default function Profile() {
             )}
           </More>
 
-          <More title="About you" hint={[f.name, f.mobile || "no mobile number"].filter(Boolean).join(", ")}>
+          <More id="about" title="About you" hint={[f.name, f.mobile || "no mobile number"].filter(Boolean).join(", ")}>
             <label className="hx-field"><span>Name</span><input className="hx-input" value={f.name} maxLength={80} onChange={(e) => set("name", e.target.value)} /></label>
             <label className="hx-field"><span>Headline</span><input className="hx-input" value={f.headline} maxLength={120} placeholder="for example, Backend developer, 3 years in Java" onChange={(e) => set("headline", e.target.value)} /></label>
             <label className="hx-field"><span>Total experience (years)</span><input className="hx-input" type="number" min={0} max={50} step={0.5} value={f.years} onChange={(e) => set("years", e.target.value)} /></label>
             <label className="hx-field">
               <span>Mobile number</span>
-              <input className="hx-input" type="tel" inputMode="tel" autoComplete="tel" value={f.mobile} placeholder="+91 98765 43210" onChange={(e) => set("mobile", e.target.value)} />
+              <PhoneInput value={f.mobile} onChange={(v) => set("mobile", v)} />
               <span className="hx-hint">Start with + and the country code.</span>
             </label>
             {mobileChanged && (
@@ -205,7 +209,7 @@ export default function Profile() {
             )}
           </More>
 
-          <More title="Alerts" hint={f.alerts === null ? "No daily limit on Telegram" : `Up to ${f.alerts} Telegram alerts a day`}>
+          <More id="alerts" title="Alerts" hint={f.alerts === null ? "No daily limit on Telegram" : `Up to ${f.alerts} Telegram alerts a day`}>
             <label className="hx-check">
               <input type="checkbox" checked={f.alerts === null} onChange={(e) => set("alerts", e.target.checked ? null : 10)} />
               <span>No limit on Telegram alerts a day</span>

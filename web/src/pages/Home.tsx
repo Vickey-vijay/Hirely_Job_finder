@@ -1,7 +1,9 @@
+import { Bell, Briefcase, FileText, Target } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, fmtDate, type Dashboard } from "../api";
 import { useAccount } from "../account";
+import JobMeta from "../components/JobMeta";
 import { AppFrame, CreditsLine, ErrorLine, Loading, More, useApp } from "../components/app";
 import { FeedbackButton } from "../components/launch";
 import PetCompanion from "../design/PetCompanion";
@@ -40,7 +42,12 @@ export default function Home() {
       </div>
       <ErrorLine msg={error} />
 
-      <div><Link to="/jobs" className="hx-pill" data-t="home-open-jobs">See my jobs</Link></div>
+      <nav className="quick" aria-label="What would you like to do?">
+        <Link to="/jobs" className="quick-tile primary" data-t="home-open-jobs"><Briefcase size={30} aria-hidden /><span>See my jobs</span></Link>
+        <Link to="/profile#want" className="quick-tile" data-t="home-roles"><Target size={30} aria-hidden /><span>Change what I want</span></Link>
+        <Link to="/profile#resume" className="quick-tile" data-t="home-resume"><FileText size={30} aria-hidden /><span>My resume</span></Link>
+        <Link to="/settings#alerts" className="quick-tile" data-t="home-alerts"><Bell size={30} aria-hidden /><span>Alerts and email</span></Link>
+      </nav>
 
       {data && (
         <section className="hx-stack" aria-labelledby="top-title">
@@ -53,7 +60,7 @@ export default function Home() {
                   <Link to={`/jobs?job=${encodeURIComponent(m.id)}`} className="item" data-t="home-job">
                     <span className="company">{m.company}</span>
                     <span>{m.title}</span>
-                    <span className="hx-sub">{m.location ? `${m.location} · ` : ""}Fit {m.score}/10</span>
+                    <JobMeta location={m.location} score={m.score} />
                     <span className="end" aria-hidden>&rsaquo;</span>
                   </Link>
                 </li>

@@ -248,3 +248,50 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
 @keyframes pet-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .pet-companion, .pet-companion .pet-body { animation: none !important; transition: none !important; } }
 @media print { .pet-companion { display: none; } }
+
+/* Job rows: score badge and place as icons */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.job-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 6px; color: var(--soft); font-size: 1rem; }
+.meta-place, .meta-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.meta-place svg { flex: none; color: var(--accent); }
+.meta-saved svg { color: var(--accent); }
+.fit-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 8px; border-radius: 999px; font-weight: 800; font-size: .95rem; line-height: 1.5; border: 1px solid transparent; }
+.fit-badge small { font-weight: 600; opacity: .75; font-size: .8em; }
+.fit-badge.good { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); border-color: var(--accent); }
+.fit-badge.ok { background: color-mix(in srgb, #e2b34d 20%, transparent); color: var(--ink); border-color: #c99a2e; }
+.fit-badge.low { background: transparent; color: var(--soft); border-color: var(--line, currentColor); }
+
+/* Grouped choices */
+.grp-list { display: grid; gap: 0; border-top: 1px solid var(--line, var(--field)); }
+.grp { border-bottom: 1px solid var(--line, var(--field)); }
+.grp > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; padding: 8px 4px; cursor: pointer; font-weight: 700; list-style: none; }
+.grp > summary::-webkit-details-marker { display: none; }
+.grp > summary::after { content: "+"; margin-left: 8px; color: var(--soft); font-weight: 400; }
+.grp[open] > summary::after { content: "\2212"; }
+.grp > .hx-chips { padding: 4px 4px 14px; }
+.grp-chosen { display: grid; gap: 6px; padding-bottom: 8px; }
+
+/* Phone: country code and number side by side */
+.phone { display: flex; gap: 8px; }
+.phone-code { flex: 0 0 auto; width: 9.5em; }
+.phone-num { flex: 1 1 auto; min-width: 0; }
+
+/* Find anything, back bar, scroll to top */
+.finder-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--field); border-radius: 999px; background: var(--bg); color: var(--ink); cursor: pointer; }
+.finder-btn:hover { background: var(--surface); }
+.finder-row { display: flex; align-items: center; gap: 14px; }
+.finder-row > svg { flex: none; color: var(--accent); }
+.finder-list { max-height: 50vh; overflow-y: auto; }
+.backbar { max-width: var(--col, 44rem); margin: 0 auto; padding: 8px 16px 0; }
+.scroll-top { position: fixed; left: 16px; bottom: 88px; z-index: 39; width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--field); border-radius: 50%; background: var(--bg); color: var(--ink); cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.scroll-top:hover { background: var(--surface); }
+@media (min-width: 720px) { .scroll-top { bottom: 24px; } }
+@media (max-width: 520px) { .finder-btn span { display: none; } .finder-btn { padding: 6px 10px; } }
+
+/* Home: the few things people come for, as big icon buttons */
+.quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 8px 0 20px; }
+.quick-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; min-height: 96px; padding: 16px; border: 1px solid var(--field); border-radius: 14px; background: var(--bg); color: var(--ink); text-decoration: none; font-weight: 700; }
+.quick-tile:hover { background: var(--surface); }
+.quick-tile svg { color: var(--accent); }
+.quick-tile.primary { background: var(--accent-soft); border-color: var(--accent); }
+@media (min-width: 720px) { .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
