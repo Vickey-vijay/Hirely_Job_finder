@@ -197,8 +197,32 @@ export function parseResume(text: string): ResumeParse {
     if (inField.length) fieldYears = { value: yearsFromMonths(mergedMonths(inField)), confidence: "medium" };
   }
 
+  widenRoles(titles, haystack, totalYears?.value ?? null);
   const headline = titles[0] ? { value: titles[0].value, confidence: titles[0].confidence } : null;
   return { headline, titles, skills, locations, countries, totalYears, fieldYears, ranges: rangeList, sections };
+}
+
+const AI_SIGNAL = /\b(llms?|rag|langchain|llamaindex|openai|anthropic|claude|gpt-?\d*|generative ai|genai|gen ai|prompt engineering|vector (?:db|database|store)|embeddings?|hugging ?face|transformers?|fine-?tuning|ai agents?|agentic)\b/i;
+const ML_SIGNAL = /\b(machine learning|deep learning|pytorch|tensorflow|scikit-?learn|mlops|nlp|computer vision)\b/i;
+const SOFTWARE_TITLE = /\b(software|backend|frontend|full[- ]?stack|web|python|java|node|mobile|application|api)\b.*\b(engineer|developer)\b|\b(engineer|developer)\b/i;
+
+/**
+ * No-AI widening so a person is not boxed into the one title written on the resume: a seniority variant when the
+ * years support it, and AI / ML roles when the resume shows that work. Suggestions only; the person confirms each.
+ */
+function widenRoles(titles: Fact<string>[], text: string, years: number | null): void {
+  const seen = new Set(titles.map((t) => t.value.toLowerCase()));
+  const add = (v: string) => { const k = v.toLowerCase(); if (!seen.has(k) && titles.length < 8) { seen.add(k); titles.push({ value: v, confidence: "medium" }); } };
+  if (years !== null && years >= 5) {
+    const lvl = "Senior";
+    for (const t of [...titles]) {
+      if (SENIOR_TITLE.test(t.value) || !SOFTWARE_TITLE.test(t.value) || /\b(intern|trainee)\b/i.test(t.value)) continue;
+      add(`${lvl} ${t.value}`);
+    }
+    if (titles.some((t) => /software/i.test(t.value)) || /\bsoftware\b/i.test(text)) add("Senior Software Engineer");
+  }
+  if (AI_SIGNAL.test(text)) { add("AI Engineer"); add("Generative AI Engineer"); if (years !== null && years >= 5) add("Senior AI Engineer"); }
+  else if (ML_SIGNAL.test(text)) add("Machine Learning Engineer");
 }
 
 /** Exposed for tests and the intake: senior titles that conflict with little experience. */

@@ -272,3 +272,13 @@ test("guard: tailored resume reports numbers and names not in the input", () => 
   assert.ok(!flagged.includes("Acme"));
   assert.ok(!flagged.includes("3"), "3 is in the input");
 });
+
+test("without an AI key, 5+ years and LLM work widen the role guesses (senior and AI roles)", () => {
+  const text = "Vignesh K\nChennai, India\n\nEXPERIENCE\nSoftware Engineer\nAcme Corp | Jan 2018 - Present\n- Built RAG pipelines with LangChain and OpenAI.\n\nSKILLS\nPython, SQL";
+  const roles = parseResume(text).titles.map((t) => t.value);
+  assert.ok(roles.includes("Software Engineer"), roles.join());
+  assert.ok(roles.includes("Senior Software Engineer"), roles.join());
+  assert.ok(roles.includes("AI Engineer"), roles.join());
+  const junior = parseResume("Ria\nPune, India\n\nEXPERIENCE\nSoftware Engineer\nAcme | Jan 2025 - Present\n\nSKILLS\nPython").titles.map((t) => t.value);
+  assert.ok(!junior.some((r) => /^Senior/.test(r)), junior.join());
+});
