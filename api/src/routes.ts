@@ -533,11 +533,12 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
 
   /** Admin: pause or resume one person's alerts (they keep their account and plan). */
   app.patch("/api/admin/users/:id/alerts", ...write, requireAdmin, async (req, res) => {
+    const id = String(req.params.id);
     const paused = req.body?.paused;
-    if (typeof paused !== "boolean" || !/^[0-9a-f-]{36}$/i.test(req.params.id)) { res.status(400).json({ error: "bad_request" }); return; }
-    const done = await db.query("update profiles set alerts_paused = $2 where user_id = $1 returning user_id", [req.params.id, paused]);
+    if (typeof paused !== "boolean" || !/^[0-9a-f-]{36}$/i.test(id)) { res.status(400).json({ error: "bad_request" }); return; }
+    const done = await db.query("update profiles set alerts_paused = $2 where user_id = $1 returning user_id", [id, paused]);
     if (!done.length) { res.status(404).json({ error: "not_found" }); return; }
-    await db.query("insert into admin_audit (admin_email, action, target, after_state) values ($1, $2, $3, $4::jsonb)", [U(req).email, paused ? "user_alerts_paused" : "user_alerts_resumed", req.params.id, JSON.stringify({ paused })]);
+    await db.query("insert into admin_audit (admin_email, action, target, after_state) values ($1, $2, $3, $4::jsonb)", [U(req).email, paused ? "user_alerts_paused" : "user_alerts_resumed", id, JSON.stringify({ paused })]);
     res.json({ ok: true, paused });
   });
 
@@ -546,8 +547,9 @@ export function mountProduct(app: Express, deps: ProductDeps, g: Guards) {
    * can never be deleted here, and the audit log keeps only the id (no name or email) so the erasure is real.
    */
   app.delete("/api/admin/users/:id", ...write, requireAdmin, async (req, res) => {
-    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) { res.status(400).json({ error: "bad_request" }); return; }
-    const target = (await db.query<{ id: string; email: string }>("select id, email from users where id = $1", [req.params.id]))[0];
+    const id = String(req.params.id);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { res.status(400).json({ error: "bad_request" }); return; }
+    const target = (await db.query<{ id: string; email: string }>("select id, email from users where id = $1", [id]))[0];
     if (!target) { res.status(404).json({ error: "not_found" }); return; }
     if (cfg.adminEmails.includes(target.email.toLowerCase())) { res.status(403).json({ error: "cannot_delete_admin" }); return; }
     if (String(req.body?.confirmEmail ?? "").trim().toLowerCase() !== target.email.toLowerCase()) { res.status(400).json({ error: "confirm_email_mismatch" }); return; }
